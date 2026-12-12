@@ -421,6 +421,49 @@ textarea.copylist{width:100%;min-height:180px;padding:12px;border-radius:12px;bo
 .seg{display:flex;flex-wrap:wrap;gap:6px}
 .seg .btn--sm[aria-pressed="true"]{background:var(--pink-surface);border-color:var(--pink-ink);color:var(--pink-ink)}
 
+/* ============ 批量导入（队列 / 筛选计数 / 总览） ============ */
+.batch__pick{display:flex;flex-wrap:wrap;gap:var(--tap-gap)}
+.batch__pick>.btn{flex:1 1 140px}
+.batch__bar{height:12px;border-radius:999px;background:var(--track);overflow:hidden;margin:10px 0 8px}
+.batch__bar>i{display:block;height:100%;width:0;border-radius:999px;
+  background:linear-gradient(90deg,#F0B45A,var(--strawberry));transition:width var(--t-progress) var(--ease-out)}
+.batch__ov-nums{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0 2px}
+.batch__num{padding:6px 4px;border-radius:10px;background:#fff;border:1px solid var(--glass-border);text-align:center}
+.batch__num b{display:block;font:800 16px/1.2 var(--font);font-variant-numeric:tabular-nums;color:var(--ink-1)}
+.batch__num small{display:block;font:600 11px/1.3 var(--font);color:var(--ink-2);margin-top:2px}
+.batch__num[data-k="match"] b{color:var(--ok)}
+.batch__num[data-k="diff"] b{color:var(--err)}
+.batch__num[data-k="failed"] b{color:var(--err)}
+.batch__num[data-k="running"] b{color:var(--pink-ink)}
+.batch__filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.batch__chip{display:inline-flex;align-items:center;gap:6px;min-height:var(--tap);min-width:var(--tap);padding:0 14px;
+  border-radius:999px;border:1.5px solid var(--glass-border);background:#fff;color:var(--ink-2);
+  font:700 13px/1 var(--font);cursor:pointer;font-variant-numeric:tabular-nums}
+.batch__chip b{color:var(--ink-1);font-variant-numeric:tabular-nums}
+.batch__chip[aria-pressed="true"]{background:var(--pink-surface);border-color:var(--pink-ink);color:var(--pink-ink)}
+.batch__chip[aria-pressed="true"] b{color:var(--pink-ink)}
+.batch__list{display:flex;flex-direction:column;gap:8px}
+.batch__row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;
+  padding:10px;min-height:var(--row-h);border-radius:var(--radius-s);
+  border:1.5px solid var(--glass-border);background:#fff}
+.batch__row[data-status="running"]{border-color:var(--pink-ink);background:var(--pink-surface)}
+.batch__row[data-status="match"]{border-color:var(--ok);background:var(--ok-bg)}
+.batch__row[data-status="diff"]{border-style:dashed;border-color:var(--err);background:var(--err-bg)}
+.batch__row[data-status="failed"]{border-color:var(--err);background:var(--err-bg)}
+.batch__icon{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font:800 15px/1 var(--font);background:#fff;border:1.5px solid currentColor;flex:none;color:var(--ink-2)}
+.batch__row[data-status="running"] .batch__icon{color:var(--pink-ink)}
+.batch__row[data-status="match"] .batch__icon{color:var(--ok)}
+.batch__row[data-status="diff"] .batch__icon{color:var(--err);border-style:dashed}
+.batch__row[data-status="failed"] .batch__icon{color:var(--err)}
+.batch__name{display:block;font:700 15px/1.35 var(--font);word-break:break-all}
+.batch__meta{display:block;font:600 12px/1.45 var(--font);color:var(--ink-2);margin-top:2px;font-variant-numeric:tabular-nums}
+.batch__acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.batch__empty{padding:16px;border-radius:var(--radius-m);border:1.5px dashed var(--glass-border);
+  background:var(--surface-solid);font:600 13px/1.6 var(--font);color:var(--ink-2);text-align:center}
+.batch__lib-line{font:600 12px/1.5 var(--font);color:var(--ok);margin-top:2px}
+.batch__pause{font:700 12px/1.4 var(--font);color:var(--warn);margin-top:4px}
+
 /* ============ 静态档 / 减少动效 ============ */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
@@ -442,6 +485,10 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
   .page-title{font-size:22px}
   .suspect__item{grid-template-columns:auto 1fr;grid-template-areas:"pos mid" "ops ops"}
   .suspect__pos{grid-area:pos}.suspect__mid{grid-area:mid}.suspect__ops{grid-area:ops;justify-content:flex-end}
+  .batch__ov-nums{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .batch__row{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"icon main" "acts acts"}
+  .batch__icon{grid-area:icon}.batch__main{grid-area:main}
+  .batch__acts{grid-area:acts;justify-content:flex-start}
 }
 </style>
 </head>
@@ -485,6 +532,7 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
         <button class="btn btn--cta btn--wide" id="btn-resume" type="button">接着拼</button>
         <div class="btn-row">
           <label class="btn btn--wide" for="file-input" id="btn-import-label">导入图纸</label>
+          <label class="btn" for="batch-input" id="btn-batch-label">批量导入</label>
           <button class="btn" id="btn-ai" type="button">AI 生成（占位）</button>
         </div>
       </div>
@@ -534,6 +582,7 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
       </div>
       <div class="quick">
         <button class="btn" id="btn-quick-correct" type="button"><span aria-hidden="true">🔍</span>校正图纸<small>先看可疑格</small></button>
+        <button class="btn" id="btn-quick-batch" type="button"><span aria-hidden="true">📥</span>批量导入<small>多选一次识别</small></button>
         <button class="btn" id="btn-quick-assist" type="button"><span aria-hidden="true">🧩</span>辅助拼<small>一色一色来</small></button>
         <button class="btn" id="btn-quick-stock" type="button"><span aria-hidden="true">📦</span>补货清单<small>缺色提前买</small></button>
         <button class="btn" id="btn-quick-works" type="button"><span aria-hidden="true">🖼️</span>我的作品<small>拼完的都在</small></button>
@@ -548,6 +597,17 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
       <div class="card-solid">
         <p class="hint" id="api-summary">真接口 · http://127.0.0.1:8000/recognize</p>
         <p class="hint" id="api-state">上传图纸时会真的把图发给本机识别服务，连不上会明确告诉你，不会拿假数据顶替。</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section__head">
+        <h2 class="section__title">图纸库</h2>
+        <button class="btn--sm" id="btn-library" type="button">全部</button>
+      </div>
+      <div class="card-solid">
+        <p class="hint" id="library-summary">图纸库还空着</p>
+        <p class="hint" id="library-hint">批量导入里 100%一致的图纸自动存进来，不用再手点保存。</p>
       </div>
     </div>
 
@@ -743,6 +803,52 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
 
     <button class="btn btn--cta btn--wide" id="btn-copy" type="button">复制补货清单</button>
     <p class="hint" id="stock-hint">拼完自动扣库存，缺色提前喊你。金额均为人民币。</p>
+  </section>
+
+  <!-- ================= 屏 5 · 批量导入 ================= -->
+  <section class="screen" id="screen-batch" aria-labelledby="batch-title" hidden>
+    <div class="page-head">
+      <div>
+        <h2 class="page-title" id="batch-title">批量导入</h2>
+        <p class="page-sub">多选图片一次入队，逐张识别；一致的自动进图纸库，有差异的点进校对页</p>
+      </div>
+      <span class="status status--warn" id="batch-status">队列空着</span>
+    </div>
+
+    <div class="card-solid">
+      <div class="batch__pick">
+        <label class="btn btn--cta" for="batch-input" id="btn-batch-pick">选择图片（可多选）</label>
+        <button class="btn" id="btn-batch-home" type="button">回首页</button>
+      </div>
+      <p class="hint" id="batch-hint">一次最多 100 张。同时只跑 2 张识别（识别服务免费档，再挤会互相拖慢）。单张失败不挡队列。刷新页面会清空队列，已经存进图纸库的不会丢。</p>
+      <input id="batch-input" class="sr-only" type="file" accept="image/*" multiple aria-label="批量选择图纸图片">
+    </div>
+
+    <div class="card-solid" id="batch-overview" style="margin-top:12px">
+      <div class="section__head">
+        <b class="batch__name">进度总览</b>
+        <span class="hint" id="batch-ov-pct">0 / 0 · 0%</span>
+      </div>
+      <div class="batch__bar" id="batch-bar" role="progressbar" aria-label="批量识别进度"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+      <div class="batch__ov-nums" id="batch-ov-nums"></div>
+      <p class="batch__meta" id="batch-ov-line">队列空着，先选几张图。</p>
+      <p class="batch__pause" id="batch-ov-pause" hidden>已暂停：在跑的 1 张会跑完，后面的先等着。</p>
+      <div class="btn-row">
+        <button class="btn btn--cta" id="btn-batch-toggle" type="button" disabled>暂停队列</button>
+        <button class="btn" id="btn-batch-retry" type="button" disabled>重试失败</button>
+        <button class="btn btn--ghost" id="btn-batch-clear" type="button" disabled>清空已完成</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section__head">
+        <h2 class="section__title">队列</h2>
+        <span class="hint" id="batch-list-note">0 张</span>
+      </div>
+      <div class="batch__filters" id="batch-filters" role="group" aria-label="按一致性筛选"></div>
+      <div class="batch__list" id="batch-list"></div>
+    </div>
   </section>
 </div>
 
@@ -2185,6 +2291,397 @@ var API = {
 API.readConfig();
 
 /* =========================================================
+   5.5 批量导入队列（纯逻辑，不碰 DOM，可在 Node 沙箱里单跑）
+   - 并发上限 BATCH_CONCURRENCY = 2：识别服务免费档，再挤会互相拖慢
+   - 五态：等待 / 识别中 / 100%一致 / 有差异 / 失败（一致的自动进图纸库）
+   - 一致性由 batchVerdict() 判：图例对得上 + 没有可疑格 + 没有整色漏检 = 100%一致
+   - 单张失败只占自己一格，pump() 继续发下一张，不挡队列
+   - 队列逻辑与真实识别解耦：recognize(item) 由调用方注入（真接口 / 本地示例 / 测试假接口）
+   ========================================================= */
+var BATCH_CONCURRENCY = 2;     /* 免费档并发上限，别再加 */
+var BATCH_MAX_ITEMS = 100;     /* 一次最多排 100 张（跟竞品同量级） */
+var LIBRARY_KEY = 'dxm.v1.library';
+var LIBRARY_MAX = 30;          /* 图纸库最多留 30 张存档，超了丢最老的 */
+
+var BATCH_STATUS = {
+  waiting:{icon:'○', text:'等待',   cls:'wait',  tone:'warn'},
+  running:{icon:'▶', text:'识别中', cls:'run',   tone:'warn'},
+  match:  {icon:'✓', text:'100%一致', cls:'ok',  tone:'ok'},
+  diff:   {icon:'⚠', text:'有差异', cls:'warn',  tone:'suspect'},
+  failed: {icon:'✕', text:'失败',   cls:'err',   tone:'err'}
+};
+var BATCH_FILTERS = [
+  {key:'all',    text:'全部',     count:'total'},
+  {key:'match',  text:'100%一致', count:'match'},
+  {key:'diff',   text:'有差异',   count:'diff'},
+  {key:'failed', text:'失败',     count:'failed'},
+  {key:'active', text:'未完成',   count:'active'}
+];
+
+/* 一致性判定：一个函数说清「这张算不算 100%一致」 */
+function batchVerdict(state){
+  if (!state || !state.codes || !state.codes.length){
+    return {verdict:'unknown', label:'没拿到结果', reason:'识别结果为空', legendReadable:false,
+      diffAbs:0, diffCodes:0, suspects:0, hints:0};
+  }
+  var rows = legendRows(state);
+  var readable = false, diffAbs = 0, diffCodes = 0;
+  rows.forEach(function(r){
+    if (r.diff === null || r.diff === undefined) return;
+    readable = true;
+    diffAbs += Math.abs(r.diff);
+    if (r.diff !== 0) diffCodes += 1;
+  });
+  var suspects = suspectCells(state).length;
+  var hints = openHints(state).length;
+  var match = readable && diffAbs === 0 && diffCodes === 0 && suspects === 0 && hints === 0;
+  var reason;
+  if (match) reason = '图例对得上、没有可疑格、没有漏检';
+  else if (!readable) reason = '图例没读数，得人看一眼';
+  else if (diffAbs === 0 && diffCodes === 0) reason = '图例对得上';
+  else reason = '差值 ' + diffAbs + ' · 不一致 ' + diffCodes + ' 色';
+  if (!match && suspects) reason += ' · 可疑 ' + suspects + ' 格';
+  if (!match && hints) reason += ' · 漏检 ' + hints + ' 色';
+  return {
+    verdict: match ? 'match' : 'diff',
+    label: match ? '100%一致' : (readable ? '有差异' : '有差异 · 图例没读数'),
+    reason: reason,
+    legendReadable: readable,
+    diffAbs: diffAbs, diffCodes: diffCodes, suspects: suspects, hints: hints
+  };
+}
+function batchStatusOf(item){
+  return BATCH_STATUS[(item && item.status) || 'waiting'] || BATCH_STATUS.waiting;
+}
+/* 顶部筛选计数：只做计数和筛，不改队列 */
+function batchCounts(items){
+  var out = {total:0, waiting:0, running:0, match:0, diff:0, failed:0, saved:0, done:0, active:0, pct:0};
+  (items || []).forEach(function(it){
+    if (!it || !it.status) return;
+    out.total += 1;
+    if (Object.prototype.hasOwnProperty.call(out, it.status)) out[it.status] += 1;
+    if (it.saved) out.saved += 1;
+  });
+  out.done = out.match + out.diff + out.failed;
+  out.active = out.waiting + out.running;
+  out.pct = out.total ? Math.min(100, Math.round(out.done / out.total * 100)) : 0;
+  return out;
+}
+function batchFilter(items, key){
+  var list = (items || []).slice();
+  if (!key || key === 'all') return list;
+  if (key === 'active') return list.filter(function(it){ return it.status === 'waiting' || it.status === 'running'; });
+  return list.filter(function(it){ return it.status === key; });
+}
+/* 队列里每张的「等了多久」文案：识别中才有意义 */
+function batchElapsedText(item, nowMs){
+  if (!item) return '';
+  if (item.status === 'running') return '已等 ' + Math.max(0, Math.round(((nowMs || Date.now()) - item.startedAt) / 1000)) + ' 秒';
+  if (item.status === 'waiting') return '排队中';
+  return item.ms ? '用时 ' + Math.max(1, Math.round(item.ms / 1000)) + ' 秒' : '';
+}
+
+/* 队列引擎：状态机 + 并发泵，一个 Promise 都不多发 */
+function createBatchQueue(opts){
+  var o = opts || {};
+  var limit = Math.max(1, Math.min(BATCH_CONCURRENCY, Number(o.concurrency) || BATCH_CONCURRENCY));
+  var recognize = typeof o.recognize === 'function' ? o.recognize : null;
+  var onEvent = typeof o.onEvent === 'function' ? o.onEvent : function(){};
+  var onSave = typeof o.onSave === 'function' ? o.onSave : function(){ return null; };
+  var now = typeof o.now === 'function' ? o.now : function(){ return Date.now(); };
+  var nextId = typeof o.nextId === 'function' ? o.nextId : function(n){ return 'b' + n; };
+
+  var items = [];
+  var active = {};
+  var seq = 0, running = 0, started = false, paused = false;
+
+  function stats(){
+    var c = batchCounts(items);
+    c.limit = limit;
+    c.paused = paused;
+    c.started = started;
+    return c;
+  }
+  function emit(type, item){
+    try{ onEvent(type, item || null, stats()); }catch(e){}
+  }
+  function firstWaiting(){
+    for (var i = 0; i < items.length; i++){
+      if (items[i].status === 'waiting') return items[i];
+    }
+    return null;
+  }
+  function pump(){
+    var guard = 0;
+    if (!started || paused) return;
+    while (running < limit && guard++ < BATCH_MAX_ITEMS){
+      var next = firstWaiting();
+      if (!next) break;
+      launch(next);
+    }
+    if (!running && !firstWaiting()) emit('idle', null);
+  }
+  function launch(item){
+    item.status = 'running';
+    item.attempts += 1;
+    item.startedAt = now();
+    item.ms = 0;
+    item.error = null;
+    running += 1;
+    active[item.id] = true;
+    emit('running', item);
+    var p;
+    try{ p = recognize ? recognize(item) : Promise.reject(new Error('没有识别函数')); }
+    catch(e){ p = Promise.reject(e); }
+    Promise.resolve(p).then(function(got){
+      settle(item, got);
+    }, function(err){
+      breakDown(item, err);
+    });
+  }
+  function release(item){
+    if (active[item.id]){ delete active[item.id]; running = Math.max(0, running - 1); }
+  }
+  function known(item){
+    for (var i = 0; i < items.length; i++){ if (items[i] === item) return true; }
+    return false;
+  }
+  function settle(item, got){
+    release(item);
+    if (!known(item)) return;                   /* 中途被清掉的，不写状态 */
+    var state = got && got.state ? got.state : null;
+    var v = batchVerdict(state);
+    item.state = state;
+    item.meta = (got && got.meta) || null;
+    item.payload = (got && got.payload) || null;
+    item.verdict = v.verdict;
+    item.consistency = v;
+    item.status = v.verdict === 'match' ? 'match' : 'diff';
+    item.error = null;
+    item.endedAt = now();
+    item.ms = item.startedAt ? (item.endedAt - item.startedAt) : 0;
+    if (item.status === 'match'){
+      /* 一致就当场存档：比竞品少一次手动保存 */
+      var entry = null;
+      try{ entry = onSave(item, state); }catch(e){ entry = null; }
+      item.saved = true;
+      item.savedAt = now();
+      item.savedId = entry && entry.id ? entry.id : null;
+      emit('saved', item);
+    }
+    emit('done', item);
+    pump();
+  }
+  function breakDown(item, err){
+    release(item);
+    if (!known(item)) return;
+    item.status = 'failed';                     /* 单张失败，不挡队列 */
+    item.error = err || new Error('识别失败');
+    item.verdict = 'failed';
+    item.consistency = null;
+    item.endedAt = now();
+    item.ms = item.startedAt ? (item.endedAt - item.startedAt) : 0;
+    emit('failed', item);
+    pump();
+  }
+
+  function add(list){
+    var added = [];
+    (list || []).slice(0, BATCH_MAX_ITEMS).forEach(function(raw){
+      if (!raw || items.length >= BATCH_MAX_ITEMS) return;
+      seq += 1;
+      var it = {
+        id:nextId(seq),
+        name:String(raw.name || ('图纸 ' + seq)),
+        size:Number(raw.size) || 0,
+        file:raw.file || null,
+        dataUrl:raw.dataUrl || '',
+        status:'waiting',
+        verdict:null,
+        consistency:null,
+        error:null,
+        state:null,
+        meta:null,
+        payload:null,
+        ms:0,
+        startedAt:0,
+        endedAt:0,
+        attempts:0,
+        fails:0,
+        saved:false,
+        savedAt:0,
+        savedId:null
+      };
+      items.push(it);
+      added.push(it);
+    });
+    emit('add', null);
+    pump();
+    return added;
+  }
+  return {
+    limit:limit,
+    items:function(){ return items; },
+    item:function(id){
+      for (var i = 0; i < items.length; i++){ if (items[i].id === id) return items[i]; }
+      return null;
+    },
+    counts:function(){ return batchCounts(items); },
+    stats:stats,
+    list:function(filter){ return batchFilter(items, filter); },
+    add:add,
+    start:function(){
+      if (started) return stats();
+      started = true;
+      emit('start', null);
+      pump();
+      return stats();
+    },
+    pause:function(){
+      paused = true;
+      emit('pause', null);
+      return stats();
+    },
+    resume:function(){
+      if (!paused) return stats();
+      paused = false;
+      emit('resume', null);
+      pump();
+      return stats();
+    },
+    toggle:function(){ return paused ? this.resume() : this.pause(); },
+    isPaused:function(){ return paused; },
+    isRunning:function(){ return running; },
+    retryFailed:function(){
+      var n = 0;
+      items.forEach(function(it){
+        if (it.status === 'failed'){ it.status = 'waiting'; it.error = null; it.verdict = null; n += 1; }
+      });
+      if (n) emit('retry', null);
+      pump();
+      return n;
+    },
+    retry:function(id){
+      var it = this.item(id);
+      if (!it || it.status !== 'failed' || active[id]) return false;
+      it.status = 'waiting'; it.error = null; it.verdict = null;
+      emit('retry', it);
+      pump();
+      return true;
+    },
+    remove:function(id){
+      if (active[id]) return false;
+      var n = items.length;
+      items = items.filter(function(it){ return it.id !== id; });
+      if (items.length !== n) emit('remove', null);
+      return items.length !== n;
+    },
+    clearFinished:function(){
+      var keep = items.filter(function(it){ return it.status === 'waiting' || it.status === 'running'; });
+      var drop = items.length - keep.length;
+      if (drop) { items = keep; emit('clear', null); }
+      return drop;
+    }
+  };
+}
+
+/* ---------- 图纸库（100%一致的自动存档，localStorage 里只存紧凑的色号/置信度） ---------- */
+function libraryEntry(state, opts){
+  opts = opts || {};
+  var now = opts.now || Date.now();
+  var v = batchVerdict(state);
+  var seed = String(opts.seed || state.projectId || '');
+  return {
+    id:opts.id || ('lib-' + now.toString(36) + '-' + Math.floor(hash01(seed + now) * 900 + 100)),
+    name:state.name || '导入的图纸',
+    savedAt:now,
+    cols:state.cols, rows:state.rows, cells:state.cols * state.rows,
+    source:state.source || '', sourceLabel:state.sourceLabel || '',
+    verdict:v.verdict, verdictLabel:v.label, reason:v.reason,
+    counts:countCodes(state.codes),
+    palette:(state.palette || []).map(function(p){
+      return {code:p.code, name:p.name || '', hex:p.hex};
+    }),
+    legendCounts:state.legendCounts || null,
+    legendStatus:state.legendStatus || null,
+    threshold:typeof state.threshold === 'number' ? state.threshold : CORE_THRESHOLD,
+    blankCode:state.blankCode || null,
+    codesRows:state.codes.map(function(row){ return row.join(','); }),
+    confRows:(state.conf || state.codes).map(function(row){
+      return row.map(function(c){
+        var n = Number(c);
+        return Math.round((isFinite(n) ? n : 1) * 100) / 100;
+      }).join(',');
+    }),
+    dataVersion:state.dataVersion || ''
+  };
+}
+function libraryState(entry){
+  if (!entry || !entry.codesRows || !entry.codesRows.length) return null;
+  var codes = entry.codesRows.map(function(row){
+    return String(row).split(',').filter(function(s){ return s.length > 0; });
+  }).filter(function(row){ return row.length > 0; });
+  if (!codes.length || !codes[0].length) return null;
+  var rows = codes.length, cols = codes[0].length;
+  var conf = (entry.confRows || []).map(function(row){
+    var parts = String(row).split(',');
+    return parts.map(function(v){ var n = Number(v); return isFinite(n) ? n : 1; });
+  });
+  var usable = conf.length === rows && conf.every(function(row){ return row.length === cols; });
+  if (!usable){
+    conf = codes.map(function(row){ return row.map(function(){ return 1; }); });
+  }
+  var palette = (entry.palette && entry.palette.length ? entry.palette : paletteFromCodes(codes))
+    .map(function(p){ return {code:p.code, name:p.name || '', hex:p.hex || fallbackHex(p.code), approx:false}; });
+  var state = buildFromCodes(entry.name || '图纸库图纸', codes, conf, entry.savedAt || Date.now(), {
+    palette:palette,
+    threshold:entry.threshold,
+    legendCounts:(entry.legendCounts && Object.keys(entry.legendCounts).length) ? entry.legendCounts : undefined,
+    legendStatus:entry.legendStatus || undefined,
+    blankCode:entry.blankCode || null,
+    source:entry.source || 'core',
+    sourceLabel:entry.sourceLabel || '真识别 · core 接口',
+    stock:{},
+    dataVersion:'lib-c0'
+  });
+  state.projectId = entry.id;
+  state.libraryId = entry.id;
+  state.libraryVerdict = entry.verdict || null;
+  state.coreApi = null;
+  state.cellRgb = null;          /* 存档不带原图色值：校准前会明说用不了 */
+  state.cellRgbAt = 0;
+  state.anchors = [];
+  state.calibration = null;
+  return state;
+}
+function libraryAdd(list, entry){
+  if (!entry || !entry.id) return (list || []).slice();
+  var out = (list || []).filter(function(e){ return e && e.id !== entry.id; });
+  out.unshift(entry);
+  return out.slice(0, LIBRARY_MAX);
+}
+function libraryRemove(list, id){
+  return (list || []).filter(function(e){ return e && e.id !== id; });
+}
+function serializeLibrary(list){
+  return JSON.stringify({v:1, savedAt:Date.now(), items:(list || []).slice(0, LIBRARY_MAX)});
+}
+function deserializeLibrary(raw){
+  if (!raw) return [];
+  try{
+    var o = JSON.parse(raw);
+    var arr = o && Array.isArray(o.items) ? o.items : (Array.isArray(o) ? o : null);
+    if (!arr) return [];
+    return arr.filter(function(e){
+      if (!e || !e.id || !Array.isArray(e.codesRows) || !e.codesRows.length) return false;
+      var w = String(e.codesRows[0]).split(',').length;
+      if (!w) return false;
+      return e.codesRows.every(function(row){ return String(row).split(',').length === w; });
+    }).slice(0, LIBRARY_MAX);
+  }catch(e){ return []; }
+}
+
+/* =========================================================
    6. 导出（Node 自测通过 globalThis.DXM 复用同一份纯逻辑）
    ========================================================= */
 var DXM = {
@@ -2211,6 +2708,12 @@ var DXM = {
   clearAnchors:clearAnchors, anchorOf:anchorOf, calibChangedRows:calibChangedRows,
   apiStageAt:apiStageAt, apiElapsedText:apiElapsedText,
   API_STAGE_HINT:API_STAGE_HINT, API_STAGE_AT:API_STAGE_AT, API_SLOW_MS:API_SLOW_MS, API_EXPECT_MS:API_EXPECT_MS,
+  BATCH_CONCURRENCY:BATCH_CONCURRENCY, BATCH_MAX_ITEMS:BATCH_MAX_ITEMS, BATCH_STATUS:BATCH_STATUS,
+  BATCH_FILTERS:BATCH_FILTERS, LIBRARY_KEY:LIBRARY_KEY, LIBRARY_MAX:LIBRARY_MAX,
+  batchVerdict:batchVerdict, batchStatusOf:batchStatusOf, batchCounts:batchCounts, batchFilter:batchFilter,
+  batchElapsedText:batchElapsedText, createBatchQueue:createBatchQueue,
+  libraryEntry:libraryEntry, libraryState:libraryState, libraryAdd:libraryAdd, libraryRemove:libraryRemove,
+  serializeLibrary:serializeLibrary, deserializeLibrary:deserializeLibrary,
   fmtClock:fmtClock, money:money
 };
 DXM.selfTest = function(){ return typeof runSelfTest === 'function' ? runSelfTest(true) : []; };
@@ -2803,16 +3306,272 @@ function boot(){
       (zeroStock ? ' 这个项目的色号还没录库存，先按 0 算，点一次「补 N 包」就记下来了。' : '');
   }
 
+  /* ---------- 批量导入（队列渲染 / 暂停继续 / 自动存档） ---------- */
+  var batch = {queue:null, filter:'all', lib:[], timer:null};
+
+  function libLoad(){
+    try{
+      var raw = window.localStorage ? window.localStorage.getItem(LIBRARY_KEY) : null;
+      return deserializeLibrary(raw);
+    }catch(e){ return []; }
+  }
+  function libSave(){
+    try{
+      window.localStorage.setItem(LIBRARY_KEY, serializeLibrary(batch.lib));
+      return true;
+    }catch(e){ return false; }
+  }
+  /* 100%一致 -> 队列直接调这里存档，用户不用再点一次保存 */
+  function saveToLibrary(item, state){
+    var entry = libraryEntry(state, {seed:item.id, now:Date.now()});
+    batch.lib = libraryAdd(batch.lib, entry);
+    libSave();
+    renderLibrary();
+    return entry;
+  }
+  function shortName(name){
+    return String(name || '图纸').replace(/\.[a-zA-Z0-9]+$/, '') || '图纸';
+  }
+  /* 队列里每张怎么识别：真接口 / 本地示例，两种都返回 {state} */
+  function batchRecognize(item){
+    if (API.config.mode === 'mock'){
+      return mockStateFromDataUrl(item.dataUrl, batchName(item.name), appState.cols, appState.rows)
+        .then(function(state){ return {state:state}; });
+    }
+    return API.recognize({file:item.file, dataUrl:item.dataUrl, name:item.name}).then(function(got){
+      return sampleRecognitionImage(item.dataUrl, got.payload).then(function(sampled){
+        var state = coreToState(got.payload, batchName(item.name), Date.now(), {
+          hexMap:(sampled && sampled.hexMap) || {},
+          stock:carryStock(appState, got.payload.codes),
+          api:got.meta
+        });
+        state.cellRgb = sampled && sampled.rgb ? sampled.rgb : null;
+        state.cellRgbAt = state.cellRgb ? Date.now() : 0;
+        state.anchors = [];
+        state.calibration = null;
+        return {state:state, meta:got.meta, payload:got.payload};
+      });
+    });
+  }
+  function batchName(name){
+    return shortName(name) || '导入的图纸';
+  }
+  function ensureQueue(){
+    if (batch.queue) return batch.queue;
+    var q = createBatchQueue({
+      concurrency:BATCH_CONCURRENCY,
+      nextId:function(n){ return 'b' + n + '-' + Date.now().toString(36); },
+      recognize:batchRecognize,
+      onSave:saveToLibrary,
+      onEvent:function(type, item, stats){
+        if (type === 'saved' && item) toast('「' + shortName(item.name) + '」100%一致，已自动存进图纸库');
+        renderBatch();
+        syncBatchTimer();
+      }
+    });
+    batch.queue = q;
+    q.start();
+    return q;
+  }
+  function syncBatchTimer(){
+    var q = batch.queue;
+    var need = !!(q && q.stats().running > 0);
+    if (need && !batch.timer){
+      batch.timer = setInterval(tickBatchElapsed, 500);
+    } else if (!need && batch.timer){
+      clearInterval(batch.timer);
+      batch.timer = null;
+    }
+  }
+  function tickBatchElapsed(){
+    var q = batch.queue;
+    if (!q) return;
+    var now = Date.now();
+    $$('[data-elapse]').forEach(function(el){
+      var it = q.item(el.dataset.elapse);
+      if (it) el.textContent = batchElapsedText(it, now);
+    });
+  }
+  function addBatchFiles(files){
+    var all = Array.prototype.slice.call(files || []);
+    var list = all.filter(function(f){ return f && /^image\//.test(f.type); });
+    var skipped = all.length - list.length;
+    if (!list.length){ toast('选图片（jpg / png 都行）'); return 0; }
+    if (list.length > BATCH_MAX_ITEMS){
+      skipped += list.length - BATCH_MAX_ITEMS;
+      list = list.slice(0, BATCH_MAX_ITEMS);
+    }
+    var q = ensureQueue();
+    var pending = list.length;
+    var payloads = [];
+    function flush(){
+      var added = q.add(payloads.filter(Boolean));
+      renderBatch();
+      syncBatchTimer();
+      toast('入队 ' + added.length + ' 张' + (skipped ? '，跳过 ' + skipped + ' 张（不是图片或超出 100 张）' : ''));
+    }
+    list.forEach(function(file, i){
+      var reader = new FileReader();
+      reader.onload = function(){
+        payloads[i] = {file:file, dataUrl:reader.result, name:file.name, size:file.size};
+        pending -= 1;
+        if (!pending) flush();
+      };
+      reader.onerror = function(){
+        skipped += 1;
+        pending -= 1;
+        if (!pending) flush();
+      };
+      reader.readAsDataURL(file);
+    });
+    return list.length;
+  }
+  function renderBatch(){
+    if (!$('#batch-list')) return;
+    var q = ensureQueue();
+    var items = q.items();
+    var c = batchCounts(items);
+    var st = q.stats();
+    var badge = $('#batch-status');
+    var badgeText = c.total
+      ? ((st.paused ? '已暂停' : (c.running ? '识别中 ' + c.running : (c.active ? '排队中' : '跑完了'))) + ' · ' + c.done + '/' + c.total)
+      : '队列空着';
+    badge.textContent = badgeText;
+    badge.className = 'status ' + (!c.total ? 'status--warn'
+      : (c.failed ? 'status--err' : (c.diff ? 'status--suspect' : (c.active || st.paused ? 'status--warn' : 'status--ok'))));
+
+    $('#batch-ov-pct').textContent = c.done + ' / ' + c.total + ' · ' + c.pct + '%';
+    var bar = $('#batch-bar');
+    if (bar){
+      bar.setAttribute('aria-valuenow', String(c.pct));
+      if (bar.firstElementChild) bar.firstElementChild.style.width = c.pct + '%';
+    }
+    $('#batch-ov-nums').innerHTML = [
+      ['waiting', '等待', c.waiting],
+      ['running', '识别中', c.running],
+      ['match', '100%一致', c.match],
+      ['diff', '有差异', c.diff],
+      ['failed', '失败', c.failed]
+    ].map(function(r){
+      return '<div class="batch__num" data-k="' + r[0] + '"><b>' + r[2] + '</b><small>' + r[1] + '</small></div>';
+    }).join('');
+    $('#batch-ov-line').textContent = c.total
+      ? '图纸库自动存了 ' + c.saved + ' 张 · 一次只跑 ' + BATCH_CONCURRENCY + ' 张' +
+        (c.failed ? ' · 失败的单独重试，不挡别人' : '')
+      : '队列空着，先选几张图。';
+    var pauseLine = $('#batch-ov-pause');
+    pauseLine.hidden = !st.paused;
+    if (st.paused) pauseLine.textContent = '已暂停：在跑的 ' + c.running + ' 张会跑完，后面的先等着。点「继续队列」接着跑。';
+
+    var toggle = $('#btn-batch-toggle');
+    toggle.textContent = st.paused ? '继续队列' : '暂停队列';
+    toggle.disabled = !c.total;   /* 队列有内容就能暂停（跑完也能先按暂停再排下一批） */
+    $('#btn-batch-retry').disabled = c.failed === 0;
+    $('#btn-batch-clear').disabled = c.done === 0;
+
+    $('#batch-filters').innerHTML = BATCH_FILTERS.map(function(f){
+      var n = c[f.count] || 0;
+      return '<button class="batch__chip" type="button" data-filter="' + f.key + '" aria-pressed="' +
+        (batch.filter === f.key ? 'true' : 'false') + '">' + f.text + ' <b>' + n + '</b></button>';
+    }).join('');
+
+    var rows = batchFilter(items, batch.filter);
+    $('#batch-list-note').textContent = batch.filter === 'all'
+      ? c.total + ' 张'
+      : rows.length + ' / ' + c.total + ' 张';
+    var listEl = $('#batch-list');
+    if (!rows.length){
+      listEl.innerHTML = '<div class="batch__empty">' +
+        (c.total ? '这个筛选下没有图，换一个看看。'
+                 : '还没有图。点上面「选择图片（可多选）」一次选几张，排进来一张一张识别。') + '</div>';
+      return;
+    }
+    listEl.innerHTML = rows.map(function(it){
+      var s = batchStatusOf(it);
+      var meta = [];
+      if (it.state) meta.push(it.state.cols + '×' + it.state.rows + ' · ' + (it.state.cols * it.state.rows) + ' 格');
+      if (it.status === 'diff' && it.consistency) meta.push(it.consistency.reason);
+      if (it.status === 'failed' && it.error){
+        meta.push((it.error.title || '识别失败') + (it.error.detail ? '：' + it.error.detail : ''));
+      }
+      if (it.status === 'match' && it.saved) meta.push('已自动存进图纸库');
+      var acts = '';
+      if (it.status === 'diff') acts += '<button class="btn--sm" type="button" data-open="' + esc(it.id) + '">去校对</button>';
+      if (it.status === 'match') acts += '<button class="btn--sm" type="button" data-open="' + esc(it.id) + '">打开</button>';
+      if (it.status === 'failed') acts += '<button class="btn--sm" type="button" data-retry="' + esc(it.id) + '">重试</button>';
+      return '<div class="batch__row" data-status="' + it.status + '" data-id="' + esc(it.id) + '">' +
+        '<span class="batch__icon" aria-hidden="true">' + s.icon + '</span>' +
+        '<span class="batch__main">' +
+          '<span class="batch__name">' + esc(it.name) + '</span>' +
+          '<span class="batch__meta">' + esc(meta.join(' · ')) + '</span>' +
+          (it.status === 'running' ? '<span class="batch__meta" data-elapse="' + esc(it.id) + '">' +
+            esc(batchElapsedText(it, Date.now())) + '</span>' : '') +
+        '</span>' +
+        '<span class="batch__acts">' +
+          '<span class="status status--' + s.tone + '">' + s.icon + ' ' + s.text + '</span>' + acts +
+        '</span>' +
+      '</div>';
+    }).join('');
+  }
+  function openBatchItem(id){
+    var q = ensureQueue();
+    var it = q.item(id);
+    if (!it || !it.state){ toast(it && it.status === 'running' ? '这张还在识别，等它跑完' : '这张没有可打开的图纸'); return; }
+    appState = it.state;
+    session.legendTab = 'all';
+    session.suspectLimit = 12;
+    session.calibMode = false;
+    save();
+    renderAll();
+    go('correct');
+  }
+  function openLibraryEntry(id){
+    var entry = null;
+    batch.lib.forEach(function(e){ if (e.id === id) entry = e; });
+    var st = libraryState(entry);
+    if (!st){ toast('这条存档打不开，删掉再导一次'); return; }
+    appState = st;
+    session.legendTab = 'all';
+    session.suspectLimit = 12;
+    session.calibMode = false;
+    save();
+    closeSheet();
+    renderAll();
+    go('correct');
+  }
+  function removeLibraryEntry(id){
+    batch.lib = libraryRemove(batch.lib, id);
+    libSave();
+    renderLibrary();
+    toast('已从图纸库删掉');
+  }
+  function renderLibrary(){
+    var sum = $('#library-summary');
+    if (!sum) return;
+    var n = batch.lib.length;
+    if (!n){
+      sum.textContent = '图纸库还空着';
+      return;
+    }
+    var last = batch.lib[0];
+    sum.textContent = '图纸库 ' + n + ' 张 · 最近「' + shortName(last.name) + '」' + fmtClock(last.savedAt) +
+      ' · ' + last.cols + '×' + last.rows + ' · ' + (last.verdictLabel || '100%一致');
+    var hint = $('#library-hint');
+    if (hint) hint.textContent = '批量导入里 100%一致的自动存进来，点「全部」能打开或删。';
+  }
+
   function renderAll(){
     renderHome();
     renderCorrect();
     renderAssist();
     renderStock();
+    renderBatch();
+    renderLibrary();
     renderSaved();
   }
 
   /* ---------- 路由 ---------- */
-  var SCREENS = ['home', 'correct', 'assist', 'stock'];
+  var SCREENS = ['home', 'batch', 'correct', 'assist', 'stock'];
   function routeName(hash){
     var m = /#\/([a-z]+)/.exec(hash || '');
     return m && SCREENS.indexOf(m[1]) >= 0 ? m[1] : null;
@@ -2954,25 +3713,45 @@ function boot(){
   /* ---------- 我的作品 / AI 占位 ---------- */
   function openWorks(){
     var p = progress(appState);
+    var lib = batch.lib || [];
+    var libHTML = lib.length ? lib.map(function(e){
+      return '<button class="work-item" type="button" data-lib="' + esc(e.id) + '">' +
+        '<span class="work-thumb" aria-hidden="true" style="background:linear-gradient(160deg,#E9F4EC,#CFE9D6)"></span>' +
+        '<span><b>' + esc(shortName(e.name)) + '</b><small>✓ ' + esc(e.verdictLabel || '100%一致') +
+        ' · ' + e.cols + '×' + e.rows + ' · ' + (e.cells || e.cols * e.rows) + ' 格 · ' + fmtClock(e.savedAt) +
+        ' · 批量导入自动存</small></span></button>';
+    }).join('') : '<p class="hint">图纸库还空着：批量导入里 100%一致的图纸会自动存进来，不用手动保存。</p>';
     var items = [
       {name:appState.name, meta:'进行中 · ' + p.placed + '/' + p.total + ' · ' + appState.cols + '×' + appState.rows, open:'current'},
       {name:'樱桃小包', meta:'已完成 · 2026-12-03 · 32×28 · 用豆 896 颗', open:''},
       {name:'星星发夹', meta:'已完成 · 2026-11-28 · 16×16 · 用豆 256 颗', open:''}
     ];
-    openSheet('我的作品',
-      items.map(function(it, i){
+    openSheet('我的作品 / 图纸库',
+      '<p class="hint">图纸库（' + lib.length + ' 张，批量导入自动存）</p>' + libHTML +
+      '<p class="hint" style="margin-top:12px">当前项目与演示条目</p>' +
+      items.map(function(it){
         return '<button class="work-item" type="button" data-open="' + it.open + '">' +
           '<span class="work-thumb" aria-hidden="true" style="background:linear-gradient(160deg,#FFE3EA,#FFD9C2)"></span>' +
           '<span><b>' + esc(it.name) + '</b><small>' + esc(it.meta) + '</small></span>' +
           '</button>';
       }).join('') +
-      '<p class="sheet__note">MVP 只带一个能跑通的项目：' + esc(appState.name) + '。其余是演示条目。</p>',
+      '<p class="sheet__note">当前项目：' + esc(appState.name) + '。樱桃小包 / 星星发夹是演示条目。</p>' +
+      (lib.length ? '<div class="btn-row"><button class="btn btn--ghost" id="lib-clear" type="button">清空图纸库</button></div>' : ''),
       function(root){
         $$('.work-item', root).forEach(function(btn){
           btn.addEventListener('click', function(){
+            if (btn.dataset.lib){ openLibraryEntry(btn.dataset.lib); return; }
             if (btn.dataset.open === 'current'){ closeSheet(); go('home'); }
             else toast('演示作品，图纸文件还没接进来');
           });
+        });
+        var clear = $('#lib-clear', root);
+        if (clear) clear.addEventListener('click', function(){
+          batch.lib = [];
+          libSave();
+          renderLibrary();
+          closeSheet();
+          toast('图纸库清空了');
         });
       });
   }
@@ -3136,27 +3915,39 @@ function boot(){
   }
 
   /* 本地示例：同一张图在本机像素化，界面上明说这不是真识别 */
+  /* 本地示例像素化：单张上传和批量队列共用同一份（同一张图，同一套结果） */
+  function mockStateFromDataUrl(dataUrl, name, cols, rows){
+    return new Promise(function(resolve, reject){
+      var img = new Image();
+      img.onload = function(){
+        try{
+          var c = Math.max(2, cols || 24), r = Math.max(2, rows || 20);
+          var canvas = doc.createElement('canvas');
+          canvas.width = c; canvas.height = r;
+          var ctx = canvas.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, c, r);
+          var data = ctx.getImageData(0, 0, c, r);
+          var got = codesFromPixels(data.data, c, r, c, r);
+          resolve(buildFromCodes(name || '导入的图纸', got.codes, got.conf, Date.now(), {
+            source:'mock',
+            sourceLabel:'本地示例像素化（不是真识别）',
+            stock:carryStock(appState, got.codes)
+          }));
+        }catch(err){ reject(err); }
+      };
+      img.onerror = function(){ reject(apiError('request', '这张图读不出来', '本地解码失败，换一张图试试')); };
+      img.src = dataUrl;
+    });
+  }
+
   function runMockRecognize(up){
-    var img = new Image();
-    img.onload = function(){
-      if (!session.upload) return;
-      try{
-        var cols = Math.max(2, appState.cols), rows = Math.max(2, appState.rows);
-        var canvas = doc.createElement('canvas');
-        canvas.width = cols; canvas.height = rows;
-        var ctx = canvas.getContext('2d');
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, cols, rows);
-        var data = ctx.getImageData(0, 0, cols, rows);
-        var got = codesFromPixels(data.data, cols, rows, cols, rows);
-        var name = up.name.replace(/\.[a-zA-Z0-9]+$/, '') || '导入的图纸';
-        var prev = appState;
-        appState = buildFromCodes(name, got.codes, got.conf, Date.now(), {
-          source:'mock',
-          sourceLabel:'本地示例像素化（不是真识别）',
-          stock:carryStock(prev, got.codes)
-        });
+    var cols = Math.max(2, appState.cols), rows = Math.max(2, appState.rows);
+    mockStateFromDataUrl(up.dataUrl, up.name.replace(/\.[a-zA-Z0-9]+$/, '') || '导入的图纸', cols, rows)
+      .then(function(st){
+        if (!session.upload) return;
+        appState = st;
         save();
         up.phase = 'done';
         up.mock = true;
@@ -3168,19 +3959,12 @@ function boot(){
         renderAll();
         go('correct');
         toast('本地示例像素化完成（不是真识别），结果在校正页');
-      }catch(err){
-        up.phase = 'failed';
-        up.error = apiError('unknown', '这张图读不出来', '换一张图试试');
+      }, function(){
+        if (!session.upload) return;
+        session.upload.phase = 'failed';
+        session.upload.error = apiError('unknown', '这张图读不出来', '换一张图试试');
         renderUpload();
-      }
-    };
-    img.onerror = function(){
-      if (!session.upload) return;
-      session.upload.phase = 'failed';
-      session.upload.error = apiError('unknown', '这张图读不出来', '换一张图试试');
-      renderUpload();
-    };
-    img.src = up.dataUrl;
+      });
   }
 
   /* ---------- 接口设置 ---------- */
@@ -3277,12 +4061,56 @@ function boot(){
 
   $('#btn-resume').addEventListener('click', function(){ go('assist'); });
   $('#btn-quick-correct').addEventListener('click', function(){ go('correct'); });
+  $('#btn-quick-batch').addEventListener('click', function(){ go('batch'); });
   $('#btn-quick-assist').addEventListener('click', function(){ go('assist'); });
   $('#btn-quick-stock').addEventListener('click', function(){ go('stock'); });
   $('#btn-quick-works').addEventListener('click', openWorks);
   $('#btn-works-shortcut').addEventListener('click', openWorks);
+  $('#btn-library').addEventListener('click', openWorks);
   $('#btn-ai').addEventListener('click', openAI);
   $('#file-input').addEventListener('change', onFile);
+
+  /* 批量导入 */
+  $('#batch-input').addEventListener('change', function(ev){
+    /* 先把 File 抓成数组再清空 input：清 value 会把这份 FileList 一起清掉，
+       批量多选时直接读 ev.target.files 会读到空的（单张那套只抓一个 File 对象所以没踩到） */
+    var files = ev.target.files ? Array.prototype.slice.call(ev.target.files) : [];
+    ev.target.value = '';
+    if (files.length) addBatchFiles(files);
+  });
+  $('#btn-batch-home').addEventListener('click', function(){ go('home'); });
+  $('#btn-batch-toggle').addEventListener('click', function(){
+    var q = ensureQueue();
+    var st = q.isPaused() ? q.resume() : q.pause();
+    renderBatch();
+    syncBatchTimer();
+    toast(st.paused ? '队列已暂停，在跑的会跑完' : '队列继续跑');
+  });
+  $('#btn-batch-retry').addEventListener('click', function(){
+    var n = ensureQueue().retryFailed();
+    renderBatch(); syncBatchTimer();
+    toast(n ? '重试 ' + n + ' 张' : '这张没有失败的');
+  });
+  $('#btn-batch-clear').addEventListener('click', function(){
+    var n = ensureQueue().clearFinished();
+    renderBatch(); syncBatchTimer();
+    toast(n ? '清掉 ' + n + ' 张已完成的' : '没有可清的');
+  });
+  $('#batch-filters').addEventListener('click', function(ev){
+    var btn = ev.target.closest('[data-filter]');
+    if (!btn) return;
+    batch.filter = btn.dataset.filter;
+    renderBatch();
+  });
+  $('#batch-list').addEventListener('click', function(ev){
+    var open = ev.target.closest('[data-open]');
+    if (open){ openBatchItem(open.dataset.open); return; }
+    var retry = ev.target.closest('[data-retry]');
+    if (retry){
+      ensureQueue().retry(retry.dataset.retry);
+      renderBatch(); syncBatchTimer();
+    }
+  });
 
   $('#btn-use-upload').addEventListener('click', function(){
     if (!session.upload || session.upload.phase !== 'done'){ toast('等识别完成再进来'); return; }
@@ -3574,8 +4402,46 @@ function boot(){
     save(); renderAll();
     return got;
   };
+  /* 自测钩子：批量队列（真机测试里走的就是同一套队列，不另写一份逻辑） */
+  DXM.__batch = {
+    items:function(){
+      return ensureQueue().items().map(function(it){
+        return {
+          id:it.id, name:it.name, status:it.status, verdict:it.verdict,
+          reason:it.consistency ? it.consistency.reason : '',
+          saved:!!it.saved, savedId:it.savedId || null, ms:it.ms, attempts:it.attempts,
+          cols:(it.state && it.state.cols) || 0, rows:(it.state && it.state.rows) || 0,
+          error:it.error ? (it.error.kind || 'unknown') : null
+        };
+      });
+    },
+    stats:function(){ return ensureQueue().stats(); },
+    counts:function(){ return batchCounts(ensureQueue().items()); },
+    pause:function(){ var s = ensureQueue().pause(); renderBatch(); syncBatchTimer(); return s; },
+    resume:function(){ var s = ensureQueue().resume(); renderBatch(); syncBatchTimer(); return s; },
+    add:function(files){ var n = addBatchFiles(files); renderBatch(); syncBatchTimer(); return n; },
+    retryFailed:function(){ var n = ensureQueue().retryFailed(); renderBatch(); syncBatchTimer(); return n; },
+    filter:function(key){ batch.filter = key; renderBatch(); return batch.filter; },
+    open:function(id){ openBatchItem(id); return appState.projectId; },
+    library:function(){
+      return batch.lib.map(function(e){
+        return {id:e.id, name:e.name, cols:e.cols, rows:e.rows, cells:e.cells,
+          verdict:e.verdict, verdictLabel:e.verdictLabel, savedAt:e.savedAt};
+      });
+    },
+    openLibrary:function(id){ openLibraryEntry(id); return appState.projectId; },
+    reset:function(){
+      batch.queue = null;
+      batch.lib = [];
+      batch.filter = 'all';
+      libSave();
+      renderBatch(); renderLibrary();
+      return true;
+    }
+  };
 
   /* 启动 */
+  batch.lib = libLoad();
   appState = loadSaved() || buildDemo(Date.now());
   save();
   var initial = routeName(location.hash) || 'home';
@@ -3803,6 +4669,54 @@ function runSelfTest(){
     JSON.stringify(carryStock({stock:{S02:40}}, [['S02','S13']])) === JSON.stringify({S02:40}),
     JSON.stringify(carryStock({stock:{S02:40}}, [['S02','S13']])));
 
+  /* --- 批量导入：一致性判定 / 计数筛选 / 图纸库存档 --- */
+  var bClean = buildFromCodes('队列干净图', [['A01','A03'],['A03','A01']], [[1,1],[1,1]], NOW, {});
+  var bCleanV = batchVerdict(bClean);
+  ck('批量一致性：图例对得上 + 没有可疑格 = 100%一致',
+    bCleanV.verdict === 'match' && bCleanV.label === '100%一致' && bCleanV.diffAbs === 0,
+    bCleanV.verdict + ' · ' + bCleanV.reason);
+  var bSus = buildFromCodes('队列可疑图', [['A01','A03'],['A03','A01']], [[1,0.40],[1,1]], NOW, {});
+  ck('批量一致性：有可疑格就算有差异，不冒充一致',
+    batchVerdict(bSus).verdict === 'diff' && batchVerdict(bSus).suspects === 1,
+    batchVerdict(bSus).reason);
+  var bNoLegend = buildFromCodes('队列无图例', [['A01','A03']], [[1,1]], NOW, {legendCounts:null, legendStatus:'not_found'});
+  ck('图例没读数时不敢判 100%一致', batchVerdict(bNoLegend).verdict === 'diff',
+    batchVerdict(bNoLegend).reason);
+  ck('五态都有图标 + 中文（不靠颜色单独表意）',
+    BATCH_STATUS.waiting.text === '等待' && BATCH_STATUS.running.text === '识别中' &&
+    BATCH_STATUS.match.text === '100%一致' && BATCH_STATUS.diff.text === '有差异' &&
+    BATCH_STATUS.failed.text === '失败' && BATCH_STATUS.match.icon === '✓' && BATCH_STATUS.failed.icon === '✕',
+    ['waiting','running','match','diff','failed'].map(function(k){ return BATCH_STATUS[k].icon + BATCH_STATUS[k].text; }).join(' / '));
+  ck('并发上限是 2（免费档）', BATCH_CONCURRENCY === 2, BATCH_CONCURRENCY + ' 张');
+  var bQueue = createBatchQueue({
+    recognize:function(){ return new Promise(function(){}); },
+    now:function(){ return NOW; },
+    nextId:function(n){ return 't' + n; }
+  });
+  bQueue.start();
+  bQueue.add([{name:'1.png'}, {name:'2.png'}, {name:'3.png'}]);
+  ck('队列一进来只跑 2 张，第 3 张是「等待」',
+    bQueue.items().filter(function(i){ return i.status === 'running'; }).length === 2 &&
+    bQueue.items().filter(function(i){ return i.status === 'waiting'; }).length === 1,
+    bQueue.items().map(function(i){ return i.status; }).join(','));
+  ck('顶部计数：全部 3 / 识别中 2 / 等待 1',
+    batchCounts(bQueue.items()).total === 3 && batchCounts(bQueue.items()).running === 2 &&
+    batchCounts(bQueue.items()).active === 3,
+    JSON.stringify(batchCounts(bQueue.items())));
+  bQueue.pause();
+  ck('暂停按钮状态能读到（暂停后不再发新张）', bQueue.stats().paused === true && bQueue.isPaused() === true);
+  ck('筛选能筛（未完成 = 3 张）', batchFilter(bQueue.items(), 'active').length === 3 &&
+    batchFilter(bQueue.items(), 'match').length === 0);
+  var bEntry = libraryEntry(bClean, {seed:'selftest', now:NOW});
+  var bBack = libraryState(bEntry);
+  ck('图纸库：一致的那张能存档并还原成项目',
+    bEntry.verdict === 'match' && !!bBack && bBack.cols === 2 && bBack.rows === 2 &&
+    JSON.stringify(bBack.codes) === JSON.stringify(bClean.codes),
+    bEntry.verdict + ' · ' + (bBack ? bBack.cols + '×' + bBack.rows : '还原失败'));
+  ck('图纸库存档往返不丢', deserializeLibrary(serializeLibrary([bEntry])).length === 1);
+  ck('图纸库有上限', libraryAdd(new Array(LIBRARY_MAX).fill(0).map(function(_, i){ return {id:'e' + i}; }), {id:'z'}).length === LIBRARY_MAX,
+    LIBRARY_MAX + ' 张');
+
   /* --- 浏览器内 DOM 检查 --- */
   var hasDom = typeof document !== 'undefined' && !!document.getElementById && !!document.body;
   if (hasDom && DXM.__route){
@@ -3816,7 +4730,7 @@ function runSelfTest(){
       refs.length === 0 && !/https?:\/\//i.test(styleText) && styleText.indexOf('@' + 'import') < 0,
       refs.length ? refs.join(' ') : '0 处');
 
-    var names = ['home', 'correct', 'assist', 'stock'];
+    var names = ['home', 'batch', 'correct', 'assist', 'stock'];
     var routeOk = true, routeDetail = [];
     names.forEach(function(name){
       DXM.__route(name);
@@ -3825,7 +4739,7 @@ function runSelfTest(){
       if (!ok) routeDetail.push(name);
       routeOk = routeOk && ok;
     });
-    ck('四屏都能打开（路由）', routeOk, routeOk ? 'home / correct / assist / stock' : '打不开：' + routeDetail.join(','));
+    ck('五屏都能打开（路由，含批量导入）', routeOk, routeOk ? 'home / batch / correct / assist / stock' : '打不开：' + routeDetail.join(','));
     DXM.__route('home');
 
     var touchBad = [];
@@ -3839,7 +4753,7 @@ function runSelfTest(){
         }
       });
     });
-    ck('四屏可点元素命中盒 ≥ 44×44', touchBad.length === 0, touchBad.slice(0, 6).join('; ') || '全部通过');
+    ck('五屏可点元素命中盒 ≥ 44×44', touchBad.length === 0, touchBad.slice(0, 6).join('; ') || '全部通过');
     DXM.__route('home');
 
     var cs = getComputedStyle(document.documentElement);
