@@ -252,6 +252,8 @@ body:not([data-screen="home"]) .blob-layer{display:none}
 .cell--cur{outline:2px solid var(--ink-1);outline-offset:-2px}
 .cell--suspect{outline:3px dashed var(--err);outline-offset:-3px;animation:cw-breathe 1.8s ease-in-out infinite;z-index:2}
 @keyframes cw-breathe{0%,100%{outline-color:var(--err)}50%{outline-color:rgba(179,38,30,.28)}}
+.cell--anchor{outline:3px solid var(--pink-ink);outline-offset:-3px;z-index:3}
+.cell__flag--calib{background:var(--pink-ink)}
 .cell__flag{position:absolute;left:2px;top:2px;min-width:16px;height:16px;padding:0 3px;border-radius:4px;
   background:var(--err);color:#fff;font:800 11px/16px var(--font);text-align:center;z-index:3}
 .cell__tick{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
@@ -377,6 +379,31 @@ textarea.copylist{width:100%;min-height:180px;padding:12px;border-radius:12px;bo
 .upl__fix b{display:block;font:800 14px/1.4 var(--font);margin-bottom:4px}
 .upl__fix ul{margin:4px 0 0 18px;padding:0}
 .upl__fix li{margin:2px 0}
+/* 阶段进度：只表达「走到第几步」，不假装知道百分比 */
+.upl__bar{position:relative;height:10px;border-radius:999px;background:var(--track);overflow:hidden;margin:10px 0 6px}
+.upl__bar>i{display:block;height:100%;width:16%;border-radius:999px;
+  background:linear-gradient(90deg,#F45C45,#C8102E);transition:width 700ms var(--ease-out)}
+.upl__bar[data-stage="1"]>i{width:48%}
+.upl__bar[data-stage="2"]>i{width:80%}
+.upl__bar[data-stage="3"]>i{width:100%}
+.upl__bar[data-hold="true"]>i{animation:upl-hold 1.7s ease-in-out infinite}
+@keyframes upl-hold{0%,100%{opacity:.62}50%{opacity:1}}
+.upl__elapsed{font:700 12px/1.55 var(--font);color:var(--ink-2);font-variant-numeric:tabular-nums;margin-top:2px}
+.upl[data-slow="true"] .upl__elapsed{color:var(--warn)}
+
+/* ============ 本图校准 ============ */
+.calib{padding:12px;margin-bottom:12px}
+.calib__title{font:800 18px/1.2 var(--font)}
+.calib__anchors{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.calib__chip{display:inline-flex;align-items:center;gap:6px;min-height:var(--tap);padding:0 6px 0 10px;border-radius:999px;
+  border:1.5px solid var(--pink-ink);background:var(--pink-surface);
+  font:700 13px/1.2 var(--font);color:var(--pink-ink);font-variant-numeric:tabular-nums}
+.calib__chip button{min-width:var(--tap);height:var(--tap);border-radius:50%;border:1.5px solid var(--err);
+  background:#fff;color:var(--err);font:800 16px/1 var(--font);cursor:pointer}
+.calib__table{margin-top:8px}
+.calib__table td[data-drop="true"]{color:var(--ok);font-weight:800}
+.canvas[data-calib="on"] .canvas__bar{background:var(--pink-surface)}
+.canvas[data-calib="on"] .canvas__bar .lbl{color:var(--pink-ink)}
 
 /* ============ 整色漏检 · 补格提示 ============ */
 .hints{padding:12px;margin-bottom:12px}
@@ -478,6 +505,9 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
           <span class="upl__src" id="upload-src"></span>
         </div>
         <div class="upl__steps" id="upload-steps" hidden></div>
+        <div class="upl__bar" id="upload-bar" role="progressbar" aria-label="识别阶段进度"
+             aria-valuemin="1" aria-valuemax="3" aria-valuenow="1" data-stage="0" data-hold="true"><i></i></div>
+        <p class="upl__elapsed" id="upload-elapsed">等待识别</p>
         <p class="upl__msg" id="upload-msg"></p>
         <div class="upl__fix" id="upload-fix" hidden>
           <b id="upload-fix-title">怎么办</b>
@@ -554,6 +584,30 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
         <tbody id="legend-body"></tbody>
       </table>
       <p class="hint" id="legend-hint">差值 = 识别 − 图例，改一格立刻重算。</p>
+    </div>
+
+    <div class="solid calib" id="calib-card">
+      <div class="suspect__head">
+        <div>
+          <h3 class="calib__title" id="calib-title">本图校准 · 点一格定色号</h3>
+          <p class="page-sub" id="calib-sub">在格子上点一下，告诉它真实色号：整张图按这个色重算（该色用本图实测色，其余色号不动）。</p>
+        </div>
+        <span class="status status--warn" id="calib-badge">未校准</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btn-calibrate" type="button" aria-pressed="false">校准模式：关</button>
+        <button class="btn" id="btn-calib-suspect" type="button">一键挑格校准</button>
+        <button class="btn btn--ghost" id="btn-calib-reset" type="button">清空校准</button>
+      </div>
+      <div class="calib__anchors" id="calib-anchors"></div>
+      <table class="legend__table calib__table" id="calib-table" hidden>
+        <caption class="sr-only">本图校准前后对比：差值合计、不一致色号、可疑格、整色漏检</caption>
+        <thead>
+          <tr><th scope="col">对比项</th><th scope="col">校准前</th><th scope="col">校准后</th><th scope="col">变化</th></tr>
+        </thead>
+        <tbody id="calib-body"></tbody>
+      </table>
+      <p class="hint" id="calib-hint">校准只改这一张图的判色依据，不改色卡、不改服务。</p>
     </div>
 
     <div class="solid hints" id="hints-card" hidden>
@@ -1153,9 +1207,17 @@ function coreToState(payload, name, now, extras){
   return state;
 }
 
-/* 还有效的整色漏检提示：提示里的候选格都被确认/改过就不再提示 */
+/* 还有效的整色漏检提示：提示里的候选格都被确认/改过就不再提示。
+   core 可能给不出候选格（candidate_cells 为空），这种漏检照样要报警：
+   没位置提示就请用户点一格做本图校准，而不是当没发生。 */
 function openHints(state){
   return (state.missingHints || []).filter(function(h){
+    if (!h.cells || !h.cells.length){
+      /* 没候选位置的整色漏检：只要这个色还没认够，就照样报警（校准补上后自动消失） */
+      var got = countCodes(state.codes)[h.code] || 0;
+      var want = typeof h.legend === 'number' ? h.legend : (h.missing || 0);
+      return want > 0 && got < want;
+    }
     return (h.cells || []).some(function(c){
       return !isResolved(state, c.x, c.y) && state.codes[c.y][c.x] !== h.code;
     });
@@ -1209,6 +1271,250 @@ function confirmSuspect(state, x, y){
   state.conf[y][x] = 1;
   state.updatedAt = Date.now();
   return state;
+}
+
+/* =========================================================
+   2b. 本图校准（core anchors 语义，前端整图重算）
+   core 的做法：用户在清楚的格子上确认色号 -> 该色号取这几个格子的
+   像素中位数作为本图色值（其余色号仍用参考色）-> 整图重新判色。
+   前端没有色卡真值，色值就取「识别时从原图按网格采样出来的格子色」；
+   校准只重算这一张图，不改色卡、不改服务。
+   ========================================================= */
+var CAL_ANCHOR_BIAS = 0.75;      /* RGB 欧氏距离上的偏置：只用来打破同色并列，不抢明显更近的匹配 */
+var CAL_TRUST_CONF = 0.78;       /* 按用户确认过的色号重算出来的格子，置信度不低于这个值 */
+
+function rgbDist(a, b){
+  if (!a || !b) return Infinity;
+  var dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2];
+  return Math.sqrt(dr*dr + dg*dg + db*db);
+}
+function medianRgb(list){
+  if (!list || !list.length) return null;
+  var ch = [0, 1, 2].map(function(i){
+    var v = list.map(function(x){ return x[i]; }).sort(function(a, b){ return a - b; });
+    var mid = Math.floor(v.length / 2);
+    return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+  });
+  return [Math.round(ch[0]), Math.round(ch[1]), Math.round(ch[2])];
+}
+function shallowState(state){
+  var out = {};
+  for (var k in state) out[k] = state[k];
+  return out;
+}
+/* 校准前后用同一把尺量：差值合计 / 不一致色号数 / 可疑格 / 整色漏检 */
+function recogMetrics(state, codes, conf){
+  var probe = shallowState(state);
+  if (codes) probe.codes = codes;
+  if (conf) probe.conf = conf;
+  var rows = legendRows(probe);
+  var diffAbs = 0, diffCodes = 0, noLegend = 0;
+  rows.forEach(function(r){
+    if (r.diff === null){ noLegend++; return; }
+    diffAbs += Math.abs(r.diff);
+    if (r.diff !== 0) diffCodes++;
+  });
+  return {
+    diffAbs:diffAbs, diffCodes:diffCodes, noLegend:noLegend,
+    suspects:suspectCells(probe).length, hints:openHints(probe).length, rows:rows
+  };
+}
+/* 色号参考色：默认用色号表里的色值，用户确认过的色号改用本图实测中位数 */
+function calibrationRefs(state, anchors){
+  var refs = paletteOf(state).map(function(p){
+    return {code:p.code, rgb:hexToRgb(p.hex), anchored:false};
+  });
+  var byCode = {};
+  (anchors || []).forEach(function(a){
+    if (!a || a.code === undefined) return;
+    var rgb = state.cellRgb && state.cellRgb[a.y] ? state.cellRgb[a.y][a.x] : null;
+    if (!rgb) return;
+    (byCode[a.code] || (byCode[a.code] = [])).push(rgb);
+  });
+  Object.keys(byCode).forEach(function(code){
+    var med = medianRgb(byCode[code]);
+    if (!med) return;
+    var hit = null;
+    refs.forEach(function(r){ if (r.code === code) hit = r; });
+    if (hit){ hit.rgb = med; hit.anchored = true; }
+    else refs.push({code:code, rgb:med, anchored:true});
+  });
+  return refs;
+}
+function anchorOf(state, x, y){
+  var found = null;
+  (state.anchors || []).forEach(function(a){ if (a.x === x && a.y === y) found = a; });
+  return found;
+}
+/* 纯计算：按当前 anchors 把整图重判一遍，不改 state */
+/* 用户在可疑格上「确认」或「改色」过的格子：整图重算时照原样钉住，不能把人的判断吃掉。
+   锚点单独走 anchorMap，不算在 pins 里——「校准前」那一列要拿纯识别结果当基线。 */
+function pinnedCodes(state){
+  var pins = {};
+  Object.keys(state.resolved || {}).forEach(function(key){
+    var parts = String(key).split(',');
+    var y = Number(parts[0]), x = Number(parts[1]);
+    if (state.codes && state.codes[y] && state.codes[y][x] !== undefined){
+      pins[y + ',' + x] = state.codes[y][x];
+    }
+  });
+  return pins;
+}
+function applyPins(codes, conf, pins){
+  Object.keys(pins || {}).forEach(function(key){
+    var parts = key.split(',');
+    var y = Number(parts[0]), x = Number(parts[1]);
+    if (codes[y] && codes[y][x] !== undefined){ codes[y][x] = pins[key]; }
+    if (conf[y] && conf[y][x] !== undefined){ conf[y][x] = 1; }
+  });
+  return {codes:codes, conf:conf};
+}
+function calibrateCodes(state, pins){
+  var refs = calibrationRefs(state, state.anchors);
+  var baseCodes = state.baseCodes || state.codes;
+  var baseConf = state.baseConf || state.conf;
+  var rows = state.rows, cols = state.cols;
+  var anchoredCodes = {};
+  refs.forEach(function(r){ if (r.anchored) anchoredCodes[r.code] = true; });
+  var anchorMap = {};
+  (state.anchors || []).forEach(function(a){ anchorMap[a.y + ',' + a.x] = a.code; });
+
+  var codes = [], conf = [], flips = 0, calibrated = 0;
+  for (var y = 0; y < rows; y++){
+    var codeRow = [], confRow = [];
+    for (var x = 0; x < cols; x++){
+      var baseCode = baseCodes[y][x];
+      var anchorCode = anchorMap[y + ',' + x];
+      var pinned = pins ? pins[y + ',' + x] : undefined;
+      var rgb = state.cellRgb && state.cellRgb[y] ? state.cellRgb[y][x] : null;
+      if (anchorCode === undefined && pinned !== undefined){
+        codeRow.push(pinned); confRow.push(1);
+        if (pinned !== baseCode) flips++;
+        continue;
+      }
+      if (anchorCode !== undefined){
+        /* 用户亲自定的格子：照写，置信度给满 */
+        codeRow.push(anchorCode); confRow.push(1);
+        if (anchorCode !== baseCode) flips++;
+        continue;
+      }
+      if (!rgb || (state.blankCode && baseCode === state.blankCode)){
+        codeRow.push(baseCode); confRow.push(baseConf[y][x]);
+        continue;
+      }
+      var ranked = refs.map(function(r){
+        var raw = rgbDist(rgb, r.rgb);
+        return {code:r.code, raw:raw, score:raw - (r.anchored ? CAL_ANCHOR_BIAS : 0), anchored:r.anchored};
+      }).sort(function(a, b){
+        if (a.score !== b.score) return a.score - b.score;
+        if (a.anchored !== b.anchored) return a.anchored ? -1 : 1;
+        return a.code < b.code ? -1 : (a.code > b.code ? 1 : 0);
+      });
+      var best = ranked[0], second = ranked[1] || ranked[0];
+      var sep = second.raw > 0 ? Math.max(0, (second.raw - best.raw) / second.raw) : 1;
+      var score = round3(clamp(0.35 + 0.65 * Math.exp(-best.raw / 18) * (0.5 + 0.5 * sep), 0.30, 0.99));
+      if (anchoredCodes[best.code]) score = Math.max(CAL_TRUST_CONF, score);
+      codeRow.push(best.code);
+      confRow.push(score);
+      calibrated++;
+      if (best.code !== baseCode) flips++;
+    }
+    codes.push(codeRow); conf.push(confRow);
+  }
+  return {codes:codes, conf:conf, flips:flips, calibrated:calibrated};
+}
+function calibChangedRows(beforeRows, afterRows){
+  var before = {}, out = [];
+  (beforeRows || []).forEach(function(r){ before[r.code] = r.diff; });
+  (afterRows || []).forEach(function(r){
+    var b = before[r.code] === undefined ? null : before[r.code];
+    if (b !== r.diff) out.push({code:r.code, before:b, after:r.diff});
+  });
+  return out;
+}
+/* 把校准结果写回项目状态，并记下前后对比 */
+function recalibrate(state){
+  var anchors = state.anchors || [];
+  if (!state.basePalette) state.basePalette = paletteOf(state).map(function(p){
+    var out = {}; for (var k in p) out[k] = p[k]; return out;
+  });
+  if (state.baseSuspiciousTotal === undefined) state.baseSuspiciousTotal = state.suspiciousTotal;
+
+  if (!anchors.length){
+    if (state.baseCodes){
+      var keepPins = pinnedCodes(state);
+      state.codes = cloneCodes(state.baseCodes);
+      state.conf = state.baseConf.map(function(row){ return row.slice(); });
+      applyPins(state.codes, state.conf, keepPins);
+      state.palette = state.basePalette.map(function(p){
+        var out = {}; for (var k in p) out[k] = p[k]; return out;
+      });
+      state.paletteMap = paletteIndex(state.palette);
+      state.suspiciousTotal = state.baseSuspiciousTotal;
+      bumpVersion(state);
+      state.updatedAt = Date.now();
+    }
+    state.calibration = null;
+    state.calibFlips = 0;
+    return {applied:false, reason:'no-anchor'};
+  }
+  if (!state.cellRgb || !state.cellRgb.length) return {applied:false, reason:'no-image'};
+  if (!state.baseCodes){
+    state.baseCodes = cloneCodes(state.codes);
+    state.baseConf = state.conf.map(function(row){ return row.slice(); });
+  }
+  var pins = pinnedCodes(state);
+  /* 校准前的口径：识别原始结果 + 用户已经确认过的格子（这样前后对比才公平） */
+  var baseCodes = cloneCodes(state.baseCodes), baseConf = state.baseConf.map(function(row){ return row.slice(); });
+  applyPins(baseCodes, baseConf, pins);
+  var before = recogMetrics(state, baseCodes, baseConf);
+  var got = calibrateCodes(state, pins);
+  state.codes = got.codes;
+  state.conf = got.conf;
+
+  var refs = calibrationRefs(state, anchors);
+  var hexes = {};
+  refs.forEach(function(r){ if (r.anchored) hexes[r.code] = rgbToHex(r.rgb); });
+  state.palette = state.basePalette.map(function(p){
+    var out = {};
+    for (var k in p) out[k] = p[k];
+    if (hexes[p.code]){ out.hex = hexes[p.code]; out.approx = false; out.calibrated = true; }
+    else { delete out.calibrated; }
+    return out;
+  });
+  state.paletteMap = paletteIndex(state.palette);
+
+  var after = recogMetrics(state);
+  state.calibFlips = got.flips;
+  state.calibration = {
+    before:{diffAbs:before.diffAbs, diffCodes:before.diffCodes, suspects:before.suspects, hints:before.hints},
+    after:{diffAbs:after.diffAbs, diffCodes:after.diffCodes, suspects:after.suspects, hints:after.hints},
+    rows:calibChangedRows(before.rows, after.rows),
+    anchors:anchors.length, flips:got.flips, cells:got.calibrated, at:Date.now()
+  };
+  state.suspiciousTotal = after.suspects;
+  bumpVersion(state);
+  state.updatedAt = Date.now();
+  return {applied:true, flips:got.flips, calibrated:got.calibrated,
+    before:state.calibration.before, after:state.calibration.after};
+}
+/* 确认「这一格就是这个色号」-> 整图重算 */
+function setAnchor(state, x, y, code){
+  if (!state.cellRgb || !state.cellRgb.length) return {applied:false, reason:'no-image'};
+  if (!(x >= 0 && y >= 0 && x < state.cols && y < state.rows)) return {applied:false, reason:'out-of-grid'};
+  state.anchors = (state.anchors || []).filter(function(a){ return !(a.x === x && a.y === y); });
+  state.anchors.push({x:x, y:y, code:code});
+  var got = recalibrate(state);
+  got.anchors = state.anchors.slice();
+  return got;
+}
+function removeAnchor(state, x, y){
+  state.anchors = (state.anchors || []).filter(function(a){ return !(a.x === x && a.y === y); });
+  return recalibrate(state);
+}
+function clearAnchors(state){
+  state.anchors = [];
+  return recalibrate(state);
 }
 
 function legendRows(state){
@@ -1325,7 +1631,17 @@ function nextColor(state){
 /* =========================================================
    3. 存储序列化
    ========================================================= */
-function serialize(state){ return JSON.stringify(state); }
+function serialize(state){
+  if (!state) return 'null';
+  /* 没校准过的项目不存 baseCodes / baseConf（那是校准前的备份，白占地方） */
+  if (state.anchors && state.anchors.length) return JSON.stringify(state);
+  var out = {};
+  for (var k in state){
+    if (k === 'baseCodes' || k === 'baseConf' || k === 'basePalette') continue;
+    out[k] = state[k];
+  }
+  return JSON.stringify(out);
+}
 function deserialize(raw){
   try{
     var s = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -1339,6 +1655,10 @@ function deserialize(raw){
     if (typeof s.threshold !== 'number') s.threshold = SUSPECT_THRESHOLD;
     if (!Array.isArray(s.missingHints)) s.missingHints = [];
     if (!s.candidates) s.candidates = {};
+    if (!Array.isArray(s.anchors)) s.anchors = [];
+    if (!s.cellRgb) s.cellRgb = null;
+    if (!s.calibration) s.calibration = null;
+    if (typeof s.calibFlips !== 'number') s.calibFlips = 0;
     if (!s.source) s.source = 'demo';
     if (!s.sourceLabel) s.sourceLabel = '';
     return s;
@@ -1407,21 +1727,120 @@ function applyMatrix(m, x, y){
   if (!w) return null;
   return [(m[0][0]*x + m[0][1]*y + m[0][2]) / w, (m[1][0]*x + m[1][1]*y + m[1][2]) / w];
 }
-function sampleWithImage(img, payload){
-  var codes = payload.codes, rows = payload.rows || codes.length;
-  var cols = payload.columns || codes[0].length;
+/* 把图片画进一张等比缩小的 canvas，后面两种采样共用 */
+function paintImage(img, maxSide){
   var natW = img.naturalWidth || img.width, natH = img.naturalHeight || img.height;
-  if (!natW || !natH) return {};
-  var scale = Math.min(1, 1600 / Math.max(natW, natH));
+  if (!natW || !natH) return null;
+  var scale = Math.min(1, (maxSide || 1600) / Math.max(natW, natH));
   var w = Math.max(1, Math.round(natW * scale)), h = Math.max(1, Math.round(natH * scale));
   var canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   var ctx = canvas.getContext('2d');
   ctx.drawImage(img, 0, 0, w, h);
-  var data = ctx.getImageData(0, 0, w, h).data;
+  return {w:w, h:h, scale:scale, data:ctx.getImageData(0, 0, w, h).data};
+}
+/* 取色平面上的格子四角（image_to_grid 的逆矩阵投回原图坐标） */
+function gridFrame(payload, natW, natH){
+  var cols = payload.columns || payload.codes[0].length;
+  var rows = payload.rows || payload.codes.length;
   var xl = payload.x_lines, yl = payload.y_lines;
-  var planeW = (xl && xl.length === cols + 1) ? xl[cols] - xl[0] : natW;
-  var planeH = (yl && yl.length === rows + 1) ? yl[rows] - yl[0] : natH;
+  var uniform = !(xl && xl.length === cols + 1 && yl && yl.length === rows + 1);
+  var planeW = uniform ? natW : xl[cols] - xl[0];
+  var planeH = uniform ? natH : yl[rows] - yl[0];
+  var mat = payload.image_to_grid;
+  var inv = (mat && mat.length === 3 && mat[0] && mat[0].length === 3) ? invertMatrix(mat) : null;
+  function gp(gx, gy){
+    if (inv){
+      var p = applyMatrix(inv, gx, gy);
+      if (p) return p;
+    }
+    return [gx, gy];
+  }
+  return function corners(x, y){
+    var gx0, gx1, gy0, gy1;
+    if (uniform){
+      gx0 = x * planeW / cols; gx1 = (x + 1) * planeW / cols;
+      gy0 = y * planeH / rows; gy1 = (y + 1) * planeH / rows;
+    } else {
+      gx0 = xl[x]; gx1 = xl[x + 1]; gy0 = yl[y]; gy1 = yl[y + 1];
+    }
+    return {p00:gp(gx0, gy0), p10:gp(gx1, gy0), p11:gp(gx1, gy1), p01:gp(gx0, gy1)};
+  };
+}
+function bilinear(q, u, v){
+  var a = q.p00, b = q.p10, c = q.p11, d = q.p01;
+  var x = a[0]*(1-u)*(1-v) + b[0]*u*(1-v) + c[0]*u*v + d[0]*(1-u)*v;
+  var y = a[1]*(1-u)*(1-v) + b[1]*u*(1-v) + c[1]*u*v + d[1]*(1-u)*v;
+  return [x, y];
+}
+/* 逐格采样本图色值：照 core 的 anchors 取法，只取四角内侧、避开格线和居中印刷色号，
+   每格取 6×6 个采样点的中位数，再做 3×3 邻域平均抗噪。 */
+var CELL_SAMPLE_X = [0.17, 0.24, 0.31, 0.69, 0.76, 0.83];
+var CELL_SAMPLE_Y = [0.14, 0.20, 0.26, 0.74, 0.80, 0.86];
+function sampleCellRgb(img, payload){
+  var painted = paintImage(img, 1600);
+  if (!painted) return null;
+  var cols = payload.columns || payload.codes[0].length;
+  var rows = payload.rows || payload.codes.length;
+  var frame = gridFrame(payload, img.naturalWidth || img.width, img.naturalHeight || img.height);
+  var out = [];
+  for (var y = 0; y < rows; y++){
+    var row = [];
+    for (var x = 0; x < cols; x++){
+      var q = frame(x, y), samples = [];
+      for (var iy = 0; iy < CELL_SAMPLE_Y.length; iy++){
+        for (var ix = 0; ix < CELL_SAMPLE_X.length; ix++){
+          var p = bilinear(q, CELL_SAMPLE_X[ix], CELL_SAMPLE_Y[iy]);
+          var px = Math.round(p[0] * painted.scale), py = Math.round(p[1] * painted.scale);
+          var r = 0, g = 0, b = 0, n = 0;
+          for (var dy = -1; dy <= 1; dy++){
+            for (var dx = -1; dx <= 1; dx++){
+              var sx = px + dx, sy = py + dy;
+              if (sx < 0 || sy < 0 || sx >= painted.w || sy >= painted.h) continue;
+              var o = (sy * painted.w + sx) * 4;
+              if (painted.data[o + 3] < 16) continue;
+              r += painted.data[o]; g += painted.data[o + 1]; b += painted.data[o + 2]; n++;
+            }
+          }
+          if (n) samples.push([r / n, g / n, b / n]);
+        }
+      }
+      row.push(medianRgb(samples));
+    }
+    out.push(row);
+  }
+  return out;
+}
+/* 色号色值 = 该色号所有格子本图色的中位数（比单格更稳，也避开印刷字） */
+function hexMapFromCells(rgb, payload){
+  var cols = payload.columns || payload.codes[0].length;
+  var rows = payload.rows || payload.codes.length;
+  var byCode = {};
+  for (var y = 0; y < rows; y++){
+    for (var x = 0; x < cols; x++){
+      var code = payload.codes[y][x];
+      var cell = rgb[y] && rgb[y][x];
+      if (code === null || code === undefined || !cell) continue;
+      if (payload.blank_code && code === payload.blank_code) continue;
+      (byCode[code] || (byCode[code] = [])).push(cell);
+    }
+  }
+  var out = {};
+  Object.keys(byCode).forEach(function(code){
+    var med = medianRgb(byCode[code]);
+    if (med) out[code] = rgbToHex(med);
+  });
+  return out;
+}
+function sampleWithImage(img, payload){
+  var codes = payload.codes, rows = payload.rows || codes.length;
+  var cols = payload.columns || codes[0].length;
+  var painted = paintImage(img, 1600);
+  if (!painted) return {};
+  var w = painted.w, h = painted.h, scale = painted.scale, data = painted.data;
+  var xl = payload.x_lines, yl = payload.y_lines;
+  var planeW = (xl && xl.length === cols + 1) ? xl[cols] - xl[0] : (img.naturalWidth || img.width);
+  var planeH = (yl && yl.length === rows + 1) ? yl[rows] - yl[0] : (img.naturalHeight || img.height);
   var uniform = !(xl && xl.length === cols + 1 && yl && yl.length === rows + 1);
   var mat = payload.image_to_grid;
   var inv = (mat && mat.length === 3 && mat[0] && mat[0].length === 3) ? invertMatrix(mat) : null;
@@ -1477,13 +1896,22 @@ function sampleWithImage(img, payload){
   });
   return out;
 }
-/* 取不到就返回空表，色号表退回占位色（界面上会说明） */
-function samplePaletteHexes(dataUrl, payload){
-  if (typeof document === 'undefined' || typeof Image === 'undefined') return Promise.resolve({});
+/* 一次采样，两样都拿到：逐格本图色（本图校准用）+ 每个色号的本图色值（色号表用）。
+   取不到就返回空表，色号表退回占位色（界面上会说明），校准按钮也会说明用不了。 */
+function sampleRecognitionImage(dataUrl, payload){
+  var empty = {rgb:null, hexMap:{}};
+  if (typeof document === 'undefined' || typeof Image === 'undefined' || !dataUrl) return Promise.resolve(empty);
   return loadImageEl(dataUrl).then(function(img){
-    try{ return sampleWithImage(img, payload); }
-    catch(e){ return {}; }
-  })['catch'](function(){ return {}; });
+    var rgb = null, hexMap = {};
+    try{ rgb = sampleCellRgb(img, payload); }catch(e){ rgb = null; }
+    try{ hexMap = rgb ? hexMapFromCells(rgb, payload) : sampleWithImage(img, payload); }
+    catch(e){ hexMap = hexMap || {}; }
+    return {rgb:rgb, hexMap:hexMap};
+  })['catch'](function(){ return empty; });
+}
+/* 兼容老调用：只要色号色值 */
+function samplePaletteHexes(dataUrl, payload){
+  return sampleRecognitionImage(dataUrl, payload).then(function(got){ return got.hexMap || {}; });
 }
 
 /* =========================================================
@@ -1498,6 +1926,31 @@ var API_DEFAULT = {
   timeoutMs:60000
 };
 var API_STAGES = ['读取统计表', '定位网格线', '逐格识别色号'];
+/* 每一步在干嘛、大概多久：公网实测 13–22 秒，本地约 1.5 秒，文案只描述阶段，不假装知道百分比 */
+var API_STAGE_HINT = [
+  '把图传上去，先读作品信息（张数 / 格数）',
+  '找格线、校正透视，公网这一步最久',
+  '逐格取色 + 读格内印刷色号'
+];
+var API_STAGE_AT = [0, 4000, 10000];    /* 阶段切换的时间点（毫秒），纯展示用 */
+var API_SLOW_MS = 12000;                /* 超过这个时间给「公网本来就慢」的说明 */
+var API_EXPECT_MS = 18000;              /* 公网平均等待，用来写预期 */
+function apiStageAt(elapsedMs){
+  var ms = Math.max(0, Number(elapsedMs) || 0);
+  if (ms >= API_STAGE_AT[2]) return 2;
+  if (ms >= API_STAGE_AT[1]) return 1;
+  return 0;
+}
+function apiElapsedText(elapsedMs, stage, timeoutMs){
+  var sec = Math.max(0, Math.round((Number(elapsedMs) || 0) / 1000));
+  var text = '已等 ' + sec + ' 秒 · 第 ' + ((stage || 0) + 1) + '/3 步：' + API_STAGE_HINT[stage || 0];
+  if ((elapsedMs || 0) >= 30000){
+    text += ' · 还在算，最多等到 ' + Math.round((Number(timeoutMs) || 60000) / 1000) + ' 秒会自动超时';
+  } else if ((elapsedMs || 0) >= API_SLOW_MS){
+    text += ' · 公网识别一般 13–22 秒，属正常，别刷新';
+  }
+  return text;
+}
 /* 失败时卡在哪一步：0 读取统计表 / 1 定位网格线 / 2 逐格识别色号 */
 var API_FAIL_STEP = {
   unreachable:0, timeout:0, route:0, badjson:0, request:0, tooLarge:0, media:0,
@@ -1609,6 +2062,9 @@ var API = {
   config:copyApiDefaults(),
   defaults:API_DEFAULT,
   stages:API_STAGES,
+  stageHints:API_STAGE_HINT,
+  stageAt:apiStageAt,
+  elapsedText:apiElapsedText,
   readConfig:function(){
     var cfg = copyApiDefaults();
     try{
@@ -1748,7 +2204,13 @@ var DXM = {
   serialize:serialize, deserialize:deserialize, codesFromPixels:codesFromPixels, coreToState:coreToState,
   buildPalette:buildPalette, paletteOf:paletteOf, codeEntry:codeEntry, codeText:codeText,
   presentCodes:presentCodes, openHints:openHints, samplePaletteHexes:samplePaletteHexes,
+  sampleRecognitionImage:sampleRecognitionImage,
   carryStock:carryStock,
+  rgbDist:rgbDist, medianRgb:medianRgb, recogMetrics:recogMetrics, calibrationRefs:calibrationRefs,
+  calibrateCodes:calibrateCodes, recalibrate:recalibrate, setAnchor:setAnchor, removeAnchor:removeAnchor,
+  clearAnchors:clearAnchors, anchorOf:anchorOf, calibChangedRows:calibChangedRows,
+  apiStageAt:apiStageAt, apiElapsedText:apiElapsedText,
+  API_STAGE_HINT:API_STAGE_HINT, API_STAGE_AT:API_STAGE_AT, API_SLOW_MS:API_SLOW_MS, API_EXPECT_MS:API_EXPECT_MS,
   fmtClock:fmtClock, money:money
 };
 DXM.selfTest = function(){ return typeof runSelfTest === 'function' ? runSelfTest(true) : []; };
@@ -1758,7 +2220,7 @@ globalThis.DXM = DXM;
    7. 运行期状态与界面
    ========================================================= */
 var appState = null;
-var session = {upload:null, showResume:false, savedAt:0, legendTab:'all', suspectLimit:12, sheen:0};
+var session = {upload:null, showResume:false, savedAt:0, legendTab:'all', suspectLimit:12, sheen:0, calibMode:false};
 
 function boot(){
   var doc = document;
@@ -1832,9 +2294,10 @@ function boot(){
   /* ---------- 网格 ---------- */
   function gridHTML(mode){
     var out = [], cols = appState.cols;
-    var susMap = {}, placedSet = {};
+    var susMap = {}, placedSet = {}, anchorMap = {};
     if (mode === 'correct'){
       suspectCells(appState).forEach(function(s){ susMap[s.y*cols + s.x] = true; });
+      (appState.anchors || []).forEach(function(a){ anchorMap[a.y*cols + a.x] = a.code; });
     }
     if (mode === 'assist'){
       (appState.placed || []).forEach(function(i){ placedSet[i] = true; });
@@ -1850,6 +2313,11 @@ function boot(){
           cls += ' cell--suspect';
           extra = '<span class="cell__flag" aria-hidden="true">!</span>';
           label += '，可疑';
+        }
+        if (mode === 'correct' && anchorMap[i] !== undefined){
+          cls += ' cell--anchor';
+          extra = '<span class="cell__flag cell__flag--calib" aria-hidden="true">◎</span>';
+          label += '，已校准为 ' + anchorMap[i];
         }
         if (mode === 'assist'){
           if (code !== appState.assistColor) cls += ' cell--dim';
@@ -1917,7 +2385,7 @@ function boot(){
 
     var badge = $('#upload-badge'), steps = $('#upload-steps');
     var msg = $('#upload-msg'), fix = $('#upload-fix'), acts = $('#upload-fail-actions');
-    var note = $('#upload-note');
+    var note = $('#upload-note'), bar = $('#upload-bar'), elapsed = $('#upload-elapsed');
     $('#upload-status').hidden = false;
     $('#upload-src').textContent = API.config.mode === 'mock' ? '本地示例模式 · 不发请求' : API.summary();
     fix.hidden = true;
@@ -1925,18 +2393,37 @@ function boot(){
     note.hidden = true;
 
     if (up.phase === 'running'){
-      badge.textContent = '识别中 · ' + API_STAGES[up.stage];
+      var stage = Math.min(API_STAGES.length - 1, up.stage || 0);
+      badge.textContent = '识别中 ' + (stage + 1) + '/3 · ' + API_STAGES[stage];
       badge.className = 'status status--warn';
       steps.hidden = false;
-      steps.innerHTML = uplStepsHTML(up.stage, false, 0);
-      msg.textContent = '正在' + API_STAGES[up.stage] + '…格子多的话要几秒，先别走开。';
+      steps.dataset.stage = String(stage);
+      steps.innerHTML = uplStepsHTML(stage, false, 0);
+      bar.hidden = false;
+      bar.dataset.stage = String(stage);
+      bar.dataset.hold = 'true';
+      bar.setAttribute('aria-valuenow', String(stage + 1));
+      elapsed.hidden = false;
+      elapsed.textContent = apiElapsedText(up.elapsed || 0, stage, API.config.timeoutMs);
+      $('#upload-status').dataset.slow = String((up.elapsed || 0) >= API_SLOW_MS);
+      msg.textContent = '正在' + API_STAGES[stage] + '：' + API_STAGE_HINT[stage] +
+        '。格子多、公网排队时会久一点，先别走开。';
     } else if (up.phase === 'failed'){
       var info = up.error || apiError('unknown', '识别失败', '');
       var f = failInfo(info);
       badge.textContent = f.badge;
       badge.className = 'status status--err';
       steps.hidden = false;
+      steps.dataset.stage = String(info.step);
       steps.innerHTML = uplStepsHTML(info.step, true, info.step);
+      bar.hidden = false;
+      bar.dataset.stage = String(info.step);
+      bar.dataset.hold = 'false';
+      bar.setAttribute('aria-valuenow', String(info.step + 1));
+      elapsed.hidden = false;
+      elapsed.textContent = '卡在第 ' + (info.step + 1) + '/3 步「' + API_STAGES[info.step] + '」' +
+        (up.ms ? ' · 已等 ' + Math.round(up.ms / 1000) + ' 秒' : '') + ' · ' + f.badge.replace(/^✕ /, '');
+      $('#upload-status').dataset.slow = 'false';
       msg.textContent = f.msg;
       fix.hidden = false;
       $('#upload-fix-title').textContent = f.fixTitle;
@@ -1947,7 +2434,16 @@ function boot(){
       badge.textContent = '✓ 识别完成';
       badge.className = 'status status--ok';
       steps.hidden = false;
+      steps.dataset.stage = '3';
       steps.innerHTML = uplStepsHTML(API_STAGES.length, false, 0);
+      bar.hidden = false;
+      bar.dataset.stage = '3';
+      bar.dataset.hold = 'false';
+      bar.setAttribute('aria-valuenow', '3');
+      elapsed.hidden = false;
+      elapsed.textContent = '用时 ' + (r.seconds === undefined ? Math.round((r.ms || 0) / 1000) : r.seconds) +
+        ' 秒 · 三步都走完了';
+      $('#upload-status').dataset.slow = 'false';
       msg.textContent = '识别结果：' + r.cols + '×' + r.rows + ' 格 · ' + r.cells + ' 个格子 · 可疑 ' + r.suspects + ' 格' +
         ((r.legend === 'available' || r.legend === 'partial') ? ' · 图例读到了' : ' · 没读到图例') +
         (r.hints ? ' · 整色漏检 ' + r.hints + ' 色' : '') +
@@ -1955,11 +2451,14 @@ function boot(){
       note.hidden = false;
       note.textContent = up.mock
         ? '本地示例像素化完成（不是真识别）：' + r.cols + '×' + r.rows + ' 格，可疑 ' + r.suspects + ' 格。'
-        : '真识别完成：结果已经渲染到校正页——三列图例校验、可疑格置顶、整色漏检补格提示都在那边。';
+        : '真识别完成：结果已经渲染到校正页——三列图例校验、可疑格置顶、整色漏检报警都在那边；' +
+          '判不准的可以点一格做本图校准，整张图按你确认的色号重算。';
     } else {
       badge.textContent = '等待识别';
       badge.className = 'status status--warn';
       steps.hidden = true;
+      bar.hidden = true;
+      elapsed.hidden = true;
       msg.textContent = '';
     }
     var btn = $('#btn-use-upload');
@@ -1983,15 +2482,18 @@ function boot(){
     switch (info.kind){
       case 'unreachable':
         return {badge:'✕ 连不上服务',
-          msg:'识别服务没连上（' + (info.detail || url) + '）。服务没起，或者地址、端口不对。',
+          msg:'识别服务没连上（' + (info.detail || url) + '）。服务没起、地址不对，或者浏览器把跨源请求拦了。',
           fixTitle:'怎么连上',
-          fixes:['在项目根目录起 core 服务：python3 -B -m core.server（默认 127.0.0.1:8765）',
+          fixes:['在项目根目录起 core 服务：python3 -B -m core.server --palette mard-221（默认 127.0.0.1:8765）',
                  '页面也开了端口时，起服务要加 --allow-origin http://127.0.0.1:你的端口，否则浏览器会拦',
-                 '本机默认地址 ' + url + '，端口不一样就点「改服务地址」',
+                 '已部署的公网服务只给 https://shisanyue950901-beep.github.io 放行：页面开在 127.0.0.1 或 file:// 上时，' +
+                 '点「改服务地址」换成本机 http://127.0.0.1:8765 再识别',
+                 '当前请求地址 ' + url + '，端口不一样就点「改服务地址」',
                  '点「测一下连接」可以马上确认服务在不在']};
       case 'timeout':
         return {badge:'✕ 识别超时', msg:info.detail || '服务一直没回话。', fixTitle:'怎么办',
-          fixes:['大图算得久，换小一点的图再试','超时时间在「接口设置」里能调，默认 60 秒','确认服务没卡死，重启一下再试']};
+          fixes:['公网识别本来就要 13–22 秒，冷启动时更久，60 秒超时是留够的',
+                 '大图算得久，换小一点的图再试','超时时间在「接口设置」里能调，默认 60 秒','确认服务没卡死，重启一下再试']};
       case 'route':
         return {badge:'✕ 接口路径不对', msg:info.detail || ('路径 ' + API.config.path + ' 上没有识别接口'), fixTitle:'对一下路径',
           fixes:['接口路径要和 core 服务里的一致，默认 /recognize','服务地址结尾别多写斜杠','改完点「重新识别」']};
@@ -2076,7 +2578,7 @@ function boot(){
 
     var shown = sus.slice(0, session.suspectLimit);
     $('#suspect-title').textContent = '可疑格 · ' + sus.length +
-      (appState.suspiciousTotal && appState.suspiciousTotal > sus.length ? ' / 共 ' + appState.suspiciousTotal : '');
+      (appState.reviewLimit ? '（服务清单前 ' + appState.reviewLimit + ' 条，这里按阈值全量）' : '');
     $('#suspect-badge').textContent = sus.length ? '⚠ 待确认 ' + sus.length : '✓ 全确认完';
     $('#suspect-badge').className = 'status ' + (sus.length ? 'status--err' : 'status--ok');
     $('#suspect-list').innerHTML = shown.map(function(s){
@@ -2106,7 +2608,77 @@ function boot(){
     var grid = $('#correct-grid');
     grid.style.setProperty('--cols', appState.cols);
     grid.innerHTML = gridHTML('correct');
+    var canvas = grid.closest ? grid.closest('.canvas') : null;
+    if (canvas) canvas.dataset.calib = session.calibMode ? 'on' : 'off';
     renderHints();
+    renderCalib();
+  }
+
+  /* ---------- 本图校准 ---------- */
+  function fmtDelta(v){ return v === null || v === undefined ? '—' : (v === 0 ? '0' : (v > 0 ? '+' + v : String(v))); }
+  function fmtChange(from, to){
+    if (from === null || to === null) return '—';
+    var d = to - from;
+    return d === 0 ? '=' : (d < 0 ? '▼ ' + d : '▲ +' + d);
+  }
+  function renderCalib(){
+    var card = $('#calib-card');
+    if (!card) return;
+    var can = !!(appState.cellRgb && appState.cellRgb.length);
+    var anchors = appState.anchors || [];
+    var cal = appState.calibration;
+    var badge = $('#calib-badge');
+    badge.textContent = !can ? '这次用不了' : (!anchors.length ? '未校准' : '已校准 ' + anchors.length + ' 处');
+    badge.className = 'status ' + (can && anchors.length ? 'status--ok' : 'status--warn');
+    $('#calib-sub').textContent = can
+      ? '在格子上点一下，告诉它真实色号：整张图按这个色重算（该色号改用本图实测色，其余色号不动）。'
+      : '这次结果没有原图像素（示例数据 / 只是样例回包），本图校准要原图才能算。重新上传一张图就能用。';
+    var btn = $('#btn-calibrate');
+    btn.setAttribute('aria-pressed', String(!!session.calibMode));
+    btn.textContent = session.calibMode ? '校准模式：开（点格子定色号）' : '校准模式：关';
+    btn.disabled = !can;
+    $('#btn-calib-suspect').disabled = !can;
+    $('#btn-calib-reset').disabled = !can || !anchors.length;
+    $('#calib-anchors').innerHTML = anchors.length ? anchors.map(function(a){
+      var e = codeEntry(appState, a.code);
+      return '<span class="calib__chip">' +
+        '<span class="swatch-inline" style="background:' + e.hex + '"></span>' +
+        '(' + (a.x + 1) + ',' + (a.y + 1) + ') = ' + esc(codeText(appState, a.code)) +
+        '<button type="button" data-drop-x="' + a.x + '" data-drop-y="' + a.y +
+        '" aria-label="取消第 ' + (a.x + 1) + ' 列第 ' + (a.y + 1) + ' 行的校准">×</button></span>';
+    }).join('') : '<p class="hint">还没有校准格。开「校准模式」后点任意一格，或者直接点「校准最可疑那格」。</p>';
+
+    var tbl = $('#calib-table');
+    if (!cal || !cal.before){ tbl.hidden = true; }
+    else {
+      tbl.hidden = false;
+      var metrics = [
+        ['差值合计（绝对值）', cal.before.diffAbs, cal.after.diffAbs],
+        ['不一致色号数', cal.before.diffCodes, cal.after.diffCodes],
+        ['可疑格', cal.before.suspects, cal.after.suspects],
+        ['整色漏检', cal.before.hints, cal.after.hints]
+      ];
+      var head = metrics.map(function(m){
+        return '<tr data-diff="' + (m[1] !== m[2]) + '">' +
+          '<td>' + m[0] + '</td><td>' + m[1] + '</td><td>' + m[2] + '</td>' +
+          '<td>' + fmtChange(m[1], m[2]) + '</td></tr>';
+      }).join('');
+      var codeRows = (cal.rows || []).map(function(r){
+        var e = codeEntry(appState, r.code);
+        return '<tr data-diff="' + (r.before !== r.after) + '">' +
+          '<td><span class="swatch-inline" style="background:' + e.hex + '"></span>' + esc(codeText(appState, r.code)) + '</td>' +
+          '<td>' + fmtDelta(r.before) + '</td><td>' + fmtDelta(r.after) + '</td>' +
+          '<td data-drop="' + ((r.after === 0 && r.before !== 0) ? 'true' : 'false') + '">' + fmtChange(r.before, r.after) + '</td></tr>';
+      }).join('');
+      var codeHead = codeRows
+        ? '<tr><td colspan="4" style="text-align:left;padding:10px 6px 4px">各色号差值变化</td></tr>' : '';
+      $('#calib-body').innerHTML = head + codeHead + codeRows;
+    }
+    var hint = $('#calib-hint');
+    if (!can) hint.textContent = '示例数据和样例回包没有原图，校准算不了；真识别之后就能用。';
+    else if (cal) hint.textContent = '按你确认的色号整图重算了 ' + cal.flips + ' 格（' + cal.cells +
+      ' 格带本图色值），数据版本 ' + appState.dataVersion + '。校准只改这张图，不改色卡、不改服务。';
+    else hint.textContent = '校准只改这张图的判色依据，不改色卡、不改服务。';
   }
 
   /* ---------- 整色漏检 · 补格提示 ---------- */
@@ -2116,24 +2688,34 @@ function boot(){
     var list = openHints(appState);
     if (!list.length){ card.hidden = true; return; }
     card.hidden = false;
-    $('#hints-badge').textContent = '⚠ ' + list.length + ' 色待补';
+    var missingTotal = list.reduce(function(n, h){ return n + Math.max(0, h.missing || 0); }, 0);
+    $('#hints-badge').textContent = '⚠ ' + list.length + ' 色少 ' + missingTotal + ' 颗';
+    var sub = $('#hints-sub');
+    if (sub) sub.textContent = '图例上有、网格里没有的色号：先看这些，别拼到一半才发现缺色。';
     $('#hints-list').innerHTML = list.map(function(h){
       var e = codeEntry(appState, h.code);
-      var cells = (h.cells || []).slice(0, 4).map(function(c){
+      var hasCells = !!(h.cells && h.cells.length);
+      var cells = hasCells ? h.cells.slice(0, 4).map(function(c){
         var basis = c.basis === 'blank' ? '空格' : (c.basis === 'color_similarity' ? '相近色' : '待看');
         return '<button class="btn--sm" type="button" data-hint-code="' + h.code + '" data-x="' + c.x + '" data-y="' + c.y + '">' +
-          '(' + (c.x+1) + ',' + (c.y+1) + ') ' + basis + '</button>';
-      }).join('');
-      var nowCode = (h.cells && h.cells[0]) ? appState.codes[h.cells[0].y][h.cells[0].x] : '';
+          '(' + (c.x + 1) + ',' + (c.y + 1) + ') ' + basis + '</button>';
+      }).join('') : '';
+      var nowCode = hasCells ? appState.codes[h.cells[0].y][h.cells[0].x] : '';
+      var body = hasCells
+        ? '<p class="page-sub">图例上有这个色，网格里没认够。这些格现在是「' + esc(codeText(appState, nowCode)) +
+          '」，点一个位置直接去改色；也可以开「校准模式」点一格，整图一起重算。</p>' +
+          '<div class="hints__cells">' + cells + '</div>'
+        : '<p class="page-sub">图例上有这个色，网格里一颗都没认出来，服务也没给出可补的位置。' +
+          '开「校准模式」点一格你确定是这个色的格子，整张图会按它重算。</p>' +
+          '<div class="hints__cells">' +
+            '<button class="btn--sm" type="button" data-hint-pick="' + esc(h.code) + '">手动指出一格' +
+            '</button></div>';
       return '<div class="hints__item">' +
         '<div class="hints__line">' +
           '<span class="swatch-inline" style="background:' + e.hex + '"></span>' +
-          codeText(appState, h.code) +
+          esc(codeText(appState, h.code)) +
           '<span class="conf">少 ' + h.missing + ' 颗</span>' +
-        '</div>' +
-        '<p class="page-sub">图例上有这个色，网格里没认够。这些格现在是「' + codeText(appState, nowCode) +
-          '」，点一个位置直接去改色。</p>' +
-        '<div class="hints__cells">' + cells + '</div>' +
+        '</div>' + body +
         '</div>';
     }).join('');
   }
@@ -2282,7 +2864,8 @@ function boot(){
   }
 
   /* ---------- 选色号 ---------- */
-  function openPicker(x, y, prefer){
+  function openPicker(x, y, prefer, mode){
+    var calib = mode === 'calib';
     var current = appState.codes[y][x];
     var want = appState.legendCodes[y][x];
     var cands = (appState.candidates && appState.candidates[y + ',' + x]) || [];
@@ -2291,32 +2874,81 @@ function boot(){
     if (want !== undefined) codes[want] = true;
     cands.forEach(function(c){ codes[c] = true; });
     if (prefer !== undefined) codes[prefer] = true;
-    var items = Object.keys(codes).sort().map(function(code){
+    var cellRgb = appState.cellRgb && appState.cellRgb[y] ? appState.cellRgb[y][x] : null;
+    var list = Object.keys(codes);
+    if (calib && cellRgb){
+      /* 校准模式：按「跟这格实测色的距离」排，最像的排前面 */
+      list = list.sort(function(a, b){
+        return rgbDist(cellRgb, hexToRgb(codeEntry(appState, a).hex)) -
+          rgbDist(cellRgb, hexToRgb(codeEntry(appState, b).hex)) || (a < b ? -1 : 1);
+      });
+    } else {
+      list = list.sort();
+    }
+    var items = list.map(function(code){
       var p = codeEntry(appState, code);
       var hints = [];
+      if (calib && cellRgb){
+        var d = Math.round(rgbDist(cellRgb, hexToRgb(p.hex)));
+        if (d === 0) hints.push('跟你点的这格同色');
+        else if (d < 60) hints.push('色差 ' + d);
+      }
+      if (p.code === current) hints.push(calib ? '现在识别成它' : '当前');
       if (cands.indexOf(p.code) >= 0) hints.push('候选 ' + (cands.indexOf(p.code) + 1));
       if (p.code === want) hints.push('图例这里是这个色');
       if (p.code === prefer) hints.push('补格提示建议这里');
-      return '<button class="picker__item" type="button" data-code="' + p.code + '" aria-pressed="' + (p.code === current) + '">' +
+      var legendCount = appState.legendCounts && appState.legendCounts[p.code];
+      if (legendCount !== undefined && legendCount !== null) hints.push('图例 ' + legendCount + ' 颗');
+      return '<button class="picker__item" type="button" data-code="' + p.code + '" aria-pressed="' +
+        (p.code === (calib && appState.anchors ? anchorCodeAt(x, y) || current : current)) + '">' +
         '<span class="swatch-inline" style="background:' + p.hex + '"></span>' +
-        '<span>' + codeText(appState, p.code) + '<small>' + (hints.length ? hints.join(' · ') : '没有更多线索，凭眼睛挑') + '</small></span>' +
+        '<span>' + esc(codeText(appState, p.code)) + '<small>' +
+        (hints.length ? hints.join(' · ') : '没有更多线索，凭眼睛挑') + '</small></span>' +
         '</button>';
     }).join('');
-    openSheet('第 ' + (x+1) + ' 列 · 第 ' + (y+1) + ' 行 选色号',
-      '<p class="hint">现在识别成 ' + codeText(appState, current) + '。点最像实物豆的那个色号，差值和库存会立刻跟着变。</p>' +
-      '<div class="picker">' + items + '</div>' +
-      '<p class="sheet__note">改完记得回来看一眼图例校验，差值应该更接近 0。</p>',
+    var title = calib
+      ? '校准：第 ' + (x + 1) + ' 列 · 第 ' + (y + 1) + ' 行 到底是什么色号'
+      : '第 ' + (x + 1) + ' 列 · 第 ' + (y + 1) + ' 行 选色号';
+    var intro = calib
+      ? '<p class="hint">现在识别成 ' + esc(codeText(appState, current)) +
+        '。点选真实色号后，整张图按这个色重算：这个色号改用本图实测色，其余色号不动，差值会当场更新。</p>'
+      : '<p class="hint">现在识别成 ' + esc(codeText(appState, current)) +
+        '。点最像实物豆的那个色号，差值和库存会立刻跟着变。</p>';
+    var note = calib
+      ? '<p class="sheet__note">只是校准这张图，不改色卡、不改服务；校准记录在「本图校准」卡片里，随时能撤。</p>'
+      : '<p class="sheet__note">改完记得回来看一眼图例校验，差值应该更接近 0。</p>';
+    openSheet(title, intro + '<div class="picker">' + items + '</div>' + note,
       function(root){
         $$('.picker__item', root).forEach(function(btn){
           btn.addEventListener('click', function(){
-            applyCorrection(appState, x, y, btn.dataset.code);
+            var code = btn.dataset.code;
+            if (calib){
+              var got = setAnchor(appState, x, y, code);
+              if (!got.applied){
+                closeSheet();
+                toast(got.reason === 'no-image' ? '这次没有原图色值，校准算不了，直接改这一格吧' : '这一格校准不了');
+                return;
+              }
+              save();
+              closeSheet();
+              renderAll();
+              toast('已按 (' + (x + 1) + ',' + (y + 1) + ') = ' + code + ' 重算整图：差值合计 ' +
+                got.before.diffAbs + ' → ' + got.after.diffAbs + '，重算 ' + got.flips + ' 格');
+              return;
+            }
+            applyCorrection(appState, x, y, code);
             save();
             closeSheet();
             renderAll();
-            toast('已改成 ' + btn.dataset.code + ' · 差值已更新');
+            toast('已改成 ' + code + ' · 差值已更新');
           });
         });
       });
+  }
+  function anchorCodeAt(x, y){
+    var hit = null;
+    (appState.anchors || []).forEach(function(a){ if (a.x === x && a.y === y) hit = a.code; });
+    return hit;
   }
 
   /* ---------- 我的作品 / AI 占位 ---------- */
@@ -2383,6 +3015,29 @@ function boot(){
   /* ---------- 上传图纸：默认真接口 POST，可选本地示例 ---------- */
   var uploadTimer = null;
   function stopUploadTimer(){ if (uploadTimer){ clearInterval(uploadTimer); uploadTimer = null; } }
+  /* 每 250ms 只刷新「等了多久 / 到第几步」，不动整张卡片（不闪、不假死） */
+  function tickUpload(){
+    var up = session.upload;
+    if (!up || up.phase !== 'running') return;
+    up.elapsed = Date.now() - up.startedAt;
+    var stage = apiStageAt(up.elapsed);
+    var bar = $('#upload-bar'), elapsed = $('#upload-elapsed'), steps = $('#upload-steps');
+    var badge = $('#upload-badge');
+    if (up.stage !== stage){
+      up.stage = stage;
+      if (steps){ steps.dataset.stage = String(stage); steps.innerHTML = uplStepsHTML(stage, false, 0); }
+      $('#upload-msg').textContent = '正在' + API_STAGES[stage] + '：' + API_STAGE_HINT[stage] +
+        '。格子多、公网排队时会久一点，先别走开。';
+    }
+    if (badge) badge.textContent = '识别中 ' + (stage + 1) + '/3 · ' + API_STAGES[stage];
+    if (bar){
+      bar.dataset.stage = String(stage);
+      bar.setAttribute('aria-valuenow', String(stage + 1));
+    }
+    if (elapsed) elapsed.textContent = apiElapsedText(up.elapsed, stage, API.config.timeoutMs);
+    var status = $('#upload-status');
+    if (status) status.dataset.slow = String(up.elapsed >= API_SLOW_MS);
+  }
 
   function onFile(ev){
     var file = ev.target.files && ev.target.files[0];
@@ -2410,21 +3065,18 @@ function boot(){
     var mock = API.config.mode === 'mock';
     up.phase = 'running';
     up.stage = 0;
+    up.elapsed = 0;
     up.error = null;
     up.result = null;
+    up.ms = 0;
     up.mock = mock;
     up.startedAt = Date.now();
     up.apiUrl = apiUrl();
     renderUpload();
     if (mock){ runMockRecognize(up); return; }
-    /* 阶段文案：请求是一次性的 HTTP，但阶段按顺序给用户看，别只转圈 */
-    uploadTimer = setInterval(function(){
-      if (!session.upload || session.upload.phase !== 'running'){ stopUploadTimer(); return; }
-      if (session.upload.stage < API_STAGES.length - 1){
-        session.upload.stage++;
-        renderUpload();
-      }
-    }, 700);
+    /* 请求是一次性的 HTTP，但阶段和「已等几秒」要按真实时间走，不能只转圈 */
+    uploadTimer = setInterval(tickUpload, 250);
+    tickUpload();
     API.recognize({
       file:up.file, dataUrl:up.dataUrl, name:up.name,
       columns:appState.cols, rows:appState.rows
@@ -2438,6 +3090,8 @@ function boot(){
       session.upload.phase = 'failed';
       session.upload.error = info;
       session.upload.stage = info.step;
+      session.upload.ms = Date.now() - (session.upload.startedAt || Date.now());
+      session.upload.elapsed = session.upload.ms;
       renderUpload();
       toast(info.kind === 'grid' ? '网格没认出来，请重拍或换图' : (info.title + '，可以重试或切回示例数据'));
     });
@@ -2446,23 +3100,34 @@ function boot(){
   /* 真接口回来：先按 core 的网格从原图取每个色号的色值，再建项目、直接进校正页 */
   function finishRecognize(payload, meta){
     var up = session.upload;
-    return samplePaletteHexes(up.dataUrl, payload).then(function(hexMap){
+    var startedAt = up.startedAt || Date.now();
+    stopUploadTimer();
+    return sampleRecognitionImage(up.dataUrl, payload).then(function(sampled){
       if (!session.upload) return null;
       var name = up.name.replace(/\.[a-zA-Z0-9]+$/, '') || '导入的图纸';
       appState = coreToState(payload, name, Date.now(), {
-        hexMap:hexMap,
+        hexMap:(sampled && sampled.hexMap) || {},
         stock:carryStock(appState, payload.codes),
         api:meta
       });
+      /* 本图色值：本图校准靠它整图重算（示例数据 / 只有回包时没有，界面上会说清楚） */
+      appState.cellRgb = sampled && sampled.rgb ? sampled.rgb : null;
+      appState.cellRgbAt = appState.cellRgb ? Date.now() : 0;
+      appState.anchors = [];
+      appState.calibration = null;
       save();
       up.phase = 'done';
+      up.elapsed = Date.now() - startedAt;
       up.result = {
         cols:payload.columns, rows:payload.rows, cells:payload.columns * payload.rows,
         suspects:suspectCells(appState).length, legend:appState.legendStatus,
-        hints:openHints(appState).length, ms:meta && meta.ms, status:meta && meta.status
+        hints:openHints(appState).length, ms:meta && meta.ms, status:meta && meta.status,
+        seconds:Math.max(1, Math.round((meta && meta.ms ? meta.ms : up.elapsed) / 1000)),
+        calibrated:!!appState.cellRgb
       };
       session.legendTab = 'all';
       session.suspectLimit = 12;
+      session.calibMode = false;
       renderAll();
       go('correct');
       toast('识别完成：' + payload.columns + '×' + payload.rows + ' 格，可疑 ' + up.result.suspects + ' 格');
@@ -2653,7 +3318,67 @@ function boot(){
   $('#correct-grid').addEventListener('click', function(ev){
     var cell = ev.target.closest('.cell');
     if (!cell) return;
-    openPicker(Number(cell.dataset.x), Number(cell.dataset.y));
+    var x = Number(cell.dataset.x), y = Number(cell.dataset.y);
+    openPicker(x, y, undefined, session.calibMode ? 'calib' : undefined);
+  });
+  /* 本图校准：开/关、一键校最可疑格、清空、删单个锚点 */
+  function toggleCalib(on){
+    session.calibMode = on === undefined ? !session.calibMode : !!on;
+    var hint = $('#correct-zoom-hint');
+    if (hint) hint.textContent = session.calibMode
+      ? '校准模式 · 点一格定色号（整图重算）'
+      : '单格 ' + ($('#correct-grid').style.getPropertyValue('--cell') || '44px') + ' · 可横向滑动';
+    renderCorrect();
+  }
+  $('#btn-calibrate').addEventListener('click', function(){ toggleCalib(); });
+  /* 校准从哪一格起手：优先「图例里没有的色号」的格子（多半就是漏检那色），
+     其次图例颗数多出来的色，再退回最可疑的一格 */
+  function calibSeed(){
+    var sus = suspectCells(appState);
+    var legend = appState.legendCounts || {};
+    var surplus = {};
+    legendRows(appState).forEach(function(r){ if (r.diff !== null && r.diff > 0) surplus[r.code] = true; });
+    var unknownSus = sus.filter(function(s){ return legend[s.code] === undefined; });
+    if (unknownSus.length) return unknownSus[0];
+    var over = sus.filter(function(s){ return surplus[s.code]; });
+    if (over.length) return over[0];
+    /* 没有可疑格可挑时，找「图例里根本没有这个色号」但出现最多的那个色：
+       整色漏检（图例有 A1 125 颗、网格全认成别的色）就是这种形状 */
+    var counts = {}, firstCell = {}, best = null;
+    for (var y = 0; y < appState.rows; y++){
+      for (var x = 0; x < appState.cols; x++){
+        var code = appState.codes[y][x];
+        if (legend[code] !== undefined) continue;
+        counts[code] = (counts[code] || 0) + 1;
+        if (!firstCell[code]) firstCell[code] = {x:x, y:y, code:code};
+        if (!best || counts[code] > counts[best.code]) best = firstCell[code];
+      }
+    }
+    if (best) return best;
+    return sus[0] || {x:0, y:0};
+  }
+  $('#btn-calib-suspect').addEventListener('click', function(){
+    if (!appState.cellRgb || !appState.cellRgb.length){ toast('这次结果没有原图色值，校准用不了'); return; }
+    if (!suspectCells(appState).length){ toast('没有可疑格了，随便点一格也能校准'); return; }
+    session.calibMode = true;
+    var seed = calibSeed();
+    renderCorrect();
+    var cell = $('#correct-grid .cell[data-x="' + seed.x + '"][data-y="' + seed.y + '"]');
+    if (cell) cell.scrollIntoView({block:'center', inline:'center'});
+    openPicker(seed.x, seed.y, undefined, 'calib');
+  });
+  $('#btn-calib-reset').addEventListener('click', function(){
+    if (!(appState.anchors || []).length){ toast('现在没有校准记录'); return; }
+    clearAnchors(appState);
+    save(); renderAll();
+    toast('校准已清空，图纸回到识别原始结果');
+  });
+  $('#calib-anchors').addEventListener('click', function(ev){
+    var btn = ev.target.closest('button[data-drop-x]');
+    if (!btn) return;
+    removeAnchor(appState, Number(btn.dataset.dropX), Number(btn.dataset.dropY));
+    save(); renderAll();
+    toast('已撤掉这一处校准，整图按剩下的校准重算');
   });
   $('#suspect-list').addEventListener('click', function(ev){
     var btn = ev.target.closest('button');
@@ -2685,6 +3410,17 @@ function boot(){
     toast('已经跳到最可疑的那一格');
   });
   $('#hints-list').addEventListener('click', function(ev){
+    var pick = ev.target.closest('button[data-hint-pick]');
+    if (pick){
+      /* 服务没给候选位置：让用户自己点一格，开校准直接指定这个色 */
+      var code = pick.dataset.hintPick;
+      session.calibMode = true;
+      renderCorrect();
+      var seed = calibSeed();
+      openPicker(seed.x, seed.y, code, 'calib');
+      toast('点一格你确定是 ' + code + ' 的格子，整图会按它重算');
+      return;
+    }
     var btn = ev.target.closest('button[data-hint-code]');
     if (!btn) return;
     openPicker(Number(btn.dataset.x), Number(btn.dataset.y), btn.dataset.hintCode);
@@ -2694,7 +3430,9 @@ function boot(){
       var size = btn.dataset.zoom;
       $('#correct-grid').style.setProperty('--cell', size + 'px');
       $$('#correct-zoom .btn--sm').forEach(function(b){ b.setAttribute('aria-pressed', String(b === btn)); });
-      $('#correct-zoom-hint').textContent = '单格 ' + size + 'px · 可横向滑动';
+      $('#correct-zoom-hint').textContent = session.calibMode
+        ? '校准模式 · 点一格定色号（整图重算）'
+        : '单格 ' + size + 'px · 可横向滑动';
     });
   });
   $('#btn-to-assist').addEventListener('click', function(){ go('assist'); });
@@ -2813,10 +3551,28 @@ function boot(){
   DXM.__upload = function(){ return session.upload ? {phase:session.upload.phase, stage:session.upload.stage, error:session.upload.error || null, result:session.upload.result || null} : null; };
   DXM.__applyCore = function(payload, name){
     appState = coreToState(payload, name || '样例图纸', Date.now(), {stock:{}});
+    appState.cellRgb = null;      /* 只有回包、没有原图：校准用不了，界面上会说明 */
+    appState.anchors = [];
+    appState.calibration = null;
     session.legendTab = 'all';
     session.suspectLimit = 12;
     save(); renderAll(); go('correct');
     return {rows:appState.rows, cols:appState.cols, hints:openHints(appState).length};
+  };
+  /* 自测钩子：本图校准（真机测试里点格子走的就是同一条路） */
+  DXM.__calib = function(){
+    return {
+      can:!!(appState.cellRgb && appState.cellRgb.length),
+      mode:!!session.calibMode,
+      anchors:(appState.anchors || []).slice(),
+      calibration:appState.calibration || null,
+      version:appState.dataVersion
+    };
+  };
+  DXM.__calibrate = function(x, y, code){
+    var got = setAnchor(appState, Number(x), Number(y), code);
+    save(); renderAll();
+    return got;
   };
 
   /* 启动 */
@@ -2957,9 +3713,17 @@ function runSelfTest(){
   var defCfg = copyApiDefaults();
   ck('可疑阈值只有一个默认值 0.70（core/API.md）',
     CORE_THRESHOLD === 0.70 && SUSPECT_THRESHOLD === CORE_THRESHOLD, CORE_THRESHOLD.toFixed(2));
-  ck('默认识别方式是真接口、地址是本机',
-    defCfg.mode === 'core' && /^http:\/\/127\.0\.0\.1:/.test(defCfg.base) && defCfg.path === '/core/recognize',
+  ck('默认识别方式是真接口、地址是已部署的 core',
+    defCfg.mode === 'core' && /^https:\/\/douxiaoman-core\.onrender\.com$/.test(defCfg.base) &&
+    defCfg.path === '/core/recognize',
     defCfg.base + defCfg.path);
+  ck('等待阶段按时间推进（0 / 4 / 10 秒三档，第 3 步不越界）',
+    apiStageAt(0) === 0 && apiStageAt(5000) === 1 && apiStageAt(14000) === 2 && apiStageAt(999999) === 2,
+    [0, 5000, 14000].map(apiStageAt).join(','));
+  ck('等待文案说清第几步 / 等了几秒 / 超时上限',
+    /已等 14 秒/.test(apiElapsedText(14000, 1, 60000)) && /第 2\/3 步/.test(apiElapsedText(14000, 1, 60000)) &&
+    /自动超时/.test(apiElapsedText(31000, 2, 60000)),
+    apiElapsedText(14000, 1, 60000));
   ck('识别中阶段文案是三步（读取统计表 / 定位网格线 / 逐格识别色号）',
     API_STAGES.length === 3 && API_STAGES[0] === '读取统计表' && API_STAGES[2] === '逐格识别色号',
     API_STAGES.join(' → '));
