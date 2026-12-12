@@ -1,0 +1,3138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>豆小满 · 保证拼得完，不翻车</title>
+<meta name="description" content="豆小满：拼豆图纸校正、算量补货与辅助拼的本地原型。">
+<style>
+/* ============ 设计令牌（对比度实测见 README） ============ */
+:root{
+  --bg-cream:#FFF8EE;
+  --surface-solid:#FFFCF7;
+  --glass-bg:rgba(255,252,247,.86);
+  --glass-border:rgba(58,42,34,.14);
+
+  --ink-1:#3A2A22;   /* 对 --bg-cream 13.2:1 */
+  --ink-2:#6B5648;   /* 6.6:1 */
+  --ink-3:#7A6558;   /* 5.3:1，仅 >=12px 辅助文字 */
+
+  --strawberry:#C8102E;      /* 对奶油底 5.7:1；白字 5.9:1 */
+  --strawberry-deep:#8E0E22;
+  --pink-surface:#FCE4E8;
+  --pink-ink:#7A1626;        /* 对粉面 8.8:1 */
+
+  --ok:#1F6F43;  --ok-bg:#E9F4EC;
+  --warn:#8A4B00; --warn-bg:#FFF1DC;
+  --err:#B3261E; --err-bg:#FDECEA;
+
+  --cream-btn-1:#FFF6EA;
+  --cream-btn-2:#FFE9CF;
+  --cream-btn-edge:#E0C9AC;
+
+  --track:#8A7A70;          /* 进度条轨道，对 --surface-solid 4.0:1 */
+  --radius-l:20px; --radius-m:14px; --radius-s:10px;
+  --tap:44px; --tap-gap:8px; --row-h:56px;
+  --blur:16px; --blur-sm:12px;
+
+  --t-micro:120ms; --t-panel:200ms; --t-sheet:300ms; --t-progress:300ms;
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  --font:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,"Segoe UI",sans-serif;
+}
+
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg-cream);
+  color:var(--ink-1);
+  font:500 16px/1.55 var(--font);
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  overflow-x:hidden;
+  padding-bottom:calc(88px + env(safe-area-inset-bottom,0px));
+}
+h1,h2,h3,p,ul{margin:0}
+button{font:inherit;color:inherit}
+table{border-collapse:collapse}
+img{max-width:100%;display:block}
+
+/* ============ 动态光斑：只在首页，40s 一圈，8s 后淡出停止 ============ */
+.blob-layer{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
+  background:radial-gradient(58% 46% at 12% 8%,rgba(255,226,196,.55),transparent 70%),
+             radial-gradient(52% 44% at 92% 14%,rgba(214,236,255,.55),transparent 70%),
+             linear-gradient(160deg,#FFF8EE,#FFF4E8)}
+.blob{position:absolute;border-radius:50%;filter:blur(72px);opacity:.22;will-change:transform}
+.blob--1{width:44vmax;height:44vmax;left:-12vmax;top:-10vmax;background:#FFC2D2;animation:cw-blob-a 40s linear infinite}
+.blob--2{width:40vmax;height:40vmax;right:-14vmax;top:12vmax;background:#BFE0FF;animation:cw-blob-b 40s linear infinite}
+.blob--3{width:38vmax;height:38vmax;left:8vmax;bottom:-16vmax;background:#FFE0A3;animation:cw-blob-a 40s linear infinite reverse}
+@keyframes cw-blob-a{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(4%,3%,0) scale(1.06)}100%{transform:translate3d(0,0,0) scale(1)}}
+@keyframes cw-blob-b{0%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(-4%,4%,0) scale(.94)}100%{transform:translate3d(0,0,0) scale(1)}}
+body[data-screen="home"] .blob-layer[data-blob="fading"] .blob{opacity:0;transition:opacity 600ms linear}
+body:not([data-screen="home"]) .blob-layer{display:none}
+
+/* 玻璃高光扫过：单次 900ms，不循环 */
+.sheen{position:absolute;inset:0;border-radius:inherit;pointer-events:none;overflow:hidden}
+.sheen::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(100deg,transparent 38%,rgba(255,255,255,.45) 50%,transparent 62%);
+  transform:translateX(-100%);animation:cw-sheen 900ms var(--ease-out) 1 both}
+@keyframes cw-sheen{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+
+/* ============ 版心与顶栏 ============ */
+.app{position:relative;z-index:1;max-width:1080px;margin:0 auto;padding:0 16px 8px}
+.topbar{
+  position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;
+  margin:0 -16px 12px;padding:10px 16px;
+  background:var(--glass-bg);
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(1.15);
+  backdrop-filter:blur(var(--blur)) saturate(1.15);
+  border-bottom:1px solid var(--glass-border);
+}
+.brand{display:flex;align-items:center;gap:10px;min-height:var(--tap)}
+.brand__mark{width:30px;height:30px;border-radius:50%;flex:none;
+  background:radial-gradient(circle at 34% 30%,#FF7F8F,var(--strawberry));
+  box-shadow:inset -3px -4px 0 rgba(0,0,0,.16),inset 3px 4px 0 rgba(255,255,255,.5),0 4px 10px rgba(200,16,46,.28)}
+.brand__name{font:800 19px/1.1 var(--font);letter-spacing:.01em}
+.brand__slogan{font:600 12px/1.2 var(--font);color:var(--ink-2)}
+.topbar__spacer{flex:1}
+.stagepill{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;
+  border-radius:999px;background:var(--pink-surface);color:var(--pink-ink);
+  font:700 13px/1 var(--font);border:1.5px solid currentColor}
+
+/* ============ 面：玻璃卡 / 实色面 ============ */
+.glass{
+  background:var(--glass-bg);
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(1.15);
+  backdrop-filter:blur(var(--blur)) saturate(1.15);
+  border:1px solid var(--glass-border);
+  border-radius:var(--radius-l);
+  box-shadow:0 12px 28px rgba(120,86,66,.12),inset 0 1px 0 #fff;
+}
+.solid{
+  background:var(--surface-solid);
+  border:1px solid var(--glass-border);
+  border-radius:var(--radius-m);
+  box-shadow:0 2px 8px rgba(120,86,66,.08);
+}
+
+/* ============ 奶油实心按钮 ============ */
+.btn,.btn--sm{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:48px;min-width:var(--tap);padding:0 18px;
+  border:1px solid rgba(58,42,34,.10);border-radius:14px;
+  font:700 16px/1.2 var(--font);
+  color:var(--ink-1);
+  background:linear-gradient(180deg,var(--cream-btn-1),var(--cream-btn-2));
+  box-shadow:0 4px 0 var(--cream-btn-edge),0 8px 16px rgba(120,86,66,.14),inset 0 1px 0 #fff;
+  cursor:pointer;text-decoration:none;
+  transition:transform var(--t-micro) var(--ease-out),box-shadow var(--t-micro) var(--ease-out);
+  -webkit-tap-highlight-color:transparent;
+}
+.btn--sm{min-height:var(--tap);min-width:var(--tap);padding:0 14px;font-size:14px}
+.btn:active,.btn--sm:active{transform:translateY(3px);box-shadow:0 1px 0 var(--cream-btn-edge),0 3px 10px rgba(120,86,66,.16),inset 0 1px 0 #fff}
+.btn--cta{color:#fff;background:linear-gradient(180deg,#DE2340,var(--strawberry));
+  border-color:rgba(142,14,34,.35);
+  box-shadow:0 4px 0 var(--strawberry-deep),0 10px 20px rgba(200,16,46,.26),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn--cta:active{box-shadow:0 1px 0 var(--strawberry-deep),0 3px 10px rgba(200,16,46,.3),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn--wide{display:flex;width:100%}
+.btn[disabled]{opacity:.55;cursor:not-allowed;box-shadow:0 4px 0 var(--cream-btn-edge)}
+.btn-row{display:flex;flex-wrap:wrap;gap:var(--tap-gap);margin-top:12px}
+.btn-row>.btn{flex:1 1 140px}
+.btn--ghost{background:transparent;border:1.5px solid var(--ink-2);box-shadow:none;color:var(--ink-1)}
+.btn--ghost:active{transform:none;box-shadow:none;background:rgba(58,42,34,.06)}
+
+:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
+
+/* ============ 状态标签：图标 + 文字 + 边框样式 ============ */
+.status{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;
+  border-radius:999px;border:1.5px solid currentColor;font:700 13px/1 var(--font);white-space:nowrap}
+.status--ok{color:var(--ok);background:var(--ok-bg)}
+.status--warn{color:var(--warn);background:var(--warn-bg)}
+.status--err{color:var(--err);background:var(--err-bg)}
+.status--suspect{color:var(--err);background:var(--err-bg);border-style:dashed}
+
+/* ============ 首页 ============ */
+.hero{padding:20px 18px 18px;position:relative;overflow:hidden;margin-bottom:14px}
+.hero__head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 11px;border-radius:999px;
+  background:#fff;border:1px solid var(--glass-border);font:700 12px/1 var(--font);color:var(--ink-2)}
+.chip--stage{background:var(--pink-surface);color:var(--pink-ink);border-color:currentColor}
+.hero__title{font:800 26px/1.2 var(--font);letter-spacing:.01em}
+.hero__slogan{font:800 17px/1.4 var(--font);color:var(--pink-ink);margin-top:4px}
+.hero__desc{font:500 14px/1.55 var(--font);color:var(--ink-2);margin-top:6px}
+.hero__preview{margin:14px 0 4px;padding:10px;background:#fff;border:1px solid var(--glass-border);
+  border-radius:var(--radius-m);pointer-events:none;display:flex;justify-content:center}
+.hero__stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 14px}
+.stat{min-height:64px;padding:8px 10px;border-radius:12px;background:#fff;border:1px solid var(--glass-border)}
+.stat__v{display:block;font:800 19px/1.2 var(--font);font-variant-numeric:tabular-nums}
+.stat__l{display:block;font:600 12px/1.3 var(--font);color:var(--ink-2);margin-top:2px}
+.hero__actions{display:flex;flex-direction:column;gap:var(--tap-gap)}
+
+.section{margin-top:16px}
+.section__head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;min-height:var(--tap)}
+.section__title{font:800 20px/1.2 var(--font)}
+.quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.quick .btn{min-height:64px;flex-direction:column;gap:4px;font-size:15px;padding:8px 10px}
+.quick .btn small{font:600 11px/1.2 var(--font);color:var(--ink-2);font-weight:600}
+
+.card-solid{padding:14px;border-radius:var(--radius-m);background:var(--surface-solid);border:1px solid var(--glass-border);box-shadow:0 2px 8px rgba(120,86,66,.08)}
+.upload__row{display:flex;gap:12px;align-items:center}
+.upload__thumb{width:88px;height:88px;object-fit:cover;border-radius:12px;border:1px solid var(--glass-border);background:#fff;flex:none}
+.upload__name{font:700 15px/1.35 var(--font);word-break:break-all}
+.upload__meta{font:600 12px/1.5 var(--font);color:var(--ink-2);margin-top:4px}
+.upload__note{font:500 13px/1.5 var(--font);color:var(--ok);margin-top:10px}
+
+.stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:14px}
+.stage{min-height:52px;padding:6px 4px;border-radius:12px;background:#fff;border:1px solid var(--glass-border);
+  text-align:center;font:700 11px/1.3 var(--font);color:var(--ink-2);display:flex;flex-direction:column;justify-content:center;gap:2px}
+.stage__icon{font-size:14px}
+.stage[data-state="done"]{border-color:var(--ok);color:var(--ok);background:var(--ok-bg)}
+.stage[data-state="now"]{border-color:var(--pink-ink);color:var(--pink-ink);background:var(--pink-surface);border-width:2px}
+
+/* ============ 页面标题 ============ */
+.page-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 12px;min-height:var(--tap);flex-wrap:wrap}
+.page-title{font:800 24px/1.2 var(--font)}
+.page-sub{font:600 13px/1.4 var(--font);color:var(--ink-2);margin-top:2px}
+
+/* ============ 图例校验三列 ============ */
+.legend{padding:12px;margin-bottom:12px}
+.legend__tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.tab-sm{min-height:var(--tap);min-width:var(--tap);padding:0 14px;border-radius:12px;
+  border:1.5px solid var(--glass-border);background:#fff;font:700 14px/1 var(--font);color:var(--ink-2);cursor:pointer}
+.tab-sm[aria-selected="true"]{background:var(--pink-surface);border-color:var(--pink-ink);color:var(--pink-ink)}
+.legend__table{width:100%;font-variant-numeric:tabular-nums}
+.legend__table th{font:700 12px/1.2 var(--font);color:var(--ink-2);text-align:right;padding:8px 6px;border-bottom:1.5px solid var(--glass-border)}
+.legend__table th:first-child{text-align:left}
+.legend__table td{height:var(--row-h);padding:0 6px;text-align:right;font:600 16px/1.2 var(--font);color:var(--ink-1);border-bottom:1px solid rgba(58,42,34,.08)}
+.legend__table td:first-child{text-align:left;font-weight:700}
+.legend__table tr[data-diff="true"] td{background:var(--err-bg)}
+.legend__table tr[data-diff="true"] td:first-child{box-shadow:inset 4px 0 0 var(--err)}
+.legend__table td[data-sign="over"]::before{content:"▲ ";color:var(--err);font-size:11px}
+.legend__table td[data-sign="under"]::before{content:"▼ ";color:var(--err);font-size:11px}
+.legend__table td[data-sign="equal"]::before{content:"= ";color:var(--ok);font-size:11px}
+.swatch-inline{display:inline-block;width:18px;height:18px;border-radius:50%;vertical-align:-4px;margin-right:6px;
+  box-shadow:inset -2px -2px 0 rgba(0,0,0,.12),inset 2px 2px 0 rgba(255,255,255,.55)}
+.legend__empty,.hint{font:600 13px/1.5 var(--font);color:var(--ink-2);padding:10px 2px}
+
+/* ============ 可疑格置顶区 ============ */
+.suspect{padding:12px;margin-bottom:12px}
+.suspect__head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:var(--tap);margin-bottom:8px}
+.suspect__title{font:800 18px/1.2 var(--font)}
+.suspect__item{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;
+  min-height:var(--row-h);padding:8px;margin-bottom:8px;border:2px dashed var(--err);border-radius:var(--radius-s);
+  background:var(--err-bg)}
+.suspect__pos{font:700 13px/1.2 var(--font);color:var(--ink-1);font-variant-numeric:tabular-nums;min-width:58px}
+.suspect__mid{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font:600 13px/1.4 var(--font);color:var(--ink-2)}
+.suspect__ops{display:flex;gap:6px}
+.suspect__ops .btn--sm{min-width:var(--tap);padding:0 12px}
+.conf{font:700 12px/1 var(--font);color:var(--err);font-variant-numeric:tabular-nums;
+  border:1.5px dashed currentColor;border-radius:999px;padding:5px 8px}
+.suspect__all{display:flex;gap:8px;margin-top:4px}
+.suspect__all .btn{flex:1}
+
+/* ============ 画布（网格区永远实色） ============ */
+.canvas{padding:0;overflow:hidden;margin-bottom:12px;background:#fff}
+.canvas__bar{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--glass-border);
+  background:var(--surface-solid);flex-wrap:wrap}
+.canvas__bar .lbl{font:700 12px/1 var(--font);color:var(--ink-2)}
+.canvas__bar .spacer{flex:1}
+.zoom{display:flex;gap:6px}
+.zoom .btn--sm{padding:0 10px;font-size:13px}
+.zoom .btn--sm[aria-pressed="true"]{background:var(--pink-surface);border-color:var(--pink-ink);color:var(--pink-ink);box-shadow:none;transform:none}
+.canvas__scroll{overflow:auto;max-height:min(62vh,560px);overscroll-behavior:contain;
+  background:#fff;padding:12px;border-radius:0 0 var(--radius-m) var(--radius-m)}
+.grid{display:grid;grid-template-columns:repeat(var(--cols),var(--cell));width:max-content;
+  border:2px solid rgba(58,42,34,.28);border-radius:6px;overflow:hidden;background:#fff}
+.cell{position:relative;width:var(--cell);height:var(--cell);min-width:var(--tap);min-height:var(--tap);
+  padding:0;border:0;border-right:1px solid rgba(58,42,34,.10);border-bottom:1px solid rgba(58,42,34,.10);
+  background:#fff;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.cell__dot{position:absolute;inset:4px;border-radius:50%;
+  box-shadow:inset -2px -3px 0 rgba(0,0,0,.12),inset 2px 3px 0 rgba(255,255,255,.55)}
+.cell--dim .cell__dot{opacity:.16}
+.cell--cur{outline:2px solid var(--ink-1);outline-offset:-2px}
+.cell--suspect{outline:3px dashed var(--err);outline-offset:-3px;animation:cw-breathe 1.8s ease-in-out infinite;z-index:2}
+@keyframes cw-breathe{0%,100%{outline-color:var(--err)}50%{outline-color:rgba(179,38,30,.28)}}
+.cell__flag{position:absolute;left:2px;top:2px;min-width:16px;height:16px;padding:0 3px;border-radius:4px;
+  background:var(--err);color:#fff;font:800 11px/16px var(--font);text-align:center;z-index:3}
+.cell__tick{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font:800 16px/1 var(--font);z-index:3}
+
+/* ============ 辅助拼 ============ */
+.resume{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;margin-bottom:12px;
+  position:sticky;top:56px;z-index:25;background:var(--surface-solid)}
+.resume__meta{font:700 14px/1.4 var(--font);color:var(--ink-2);flex:1 1 140px}
+.resume__meta b{color:var(--ink-1);font-variant-numeric:tabular-nums}
+.assist-head{display:flex;align-items:center;gap:12px;padding:12px;margin-bottom:12px;flex-wrap:wrap}
+.swatch{width:44px;height:44px;border-radius:50%;flex:none;
+  box-shadow:inset -4px -5px 0 rgba(0,0,0,.14),inset 4px 5px 0 rgba(255,255,255,.55),0 4px 10px rgba(120,86,66,.20)}
+.assist-head__txt{flex:1 1 140px}
+.assist-head__code{font:800 18px/1.3 var(--font)}
+.assist-head__left{font:600 13px/1.4 var(--font);color:var(--ink-2);font-variant-numeric:tabular-nums}
+.progress{padding:12px;margin-bottom:12px}
+.progress__line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+  font:800 18px/1.2 var(--font);font-variant-numeric:tabular-nums;margin-bottom:8px}
+.progress__pct{font:700 15px/1.2 var(--font);color:var(--ink-2)}
+.bar{height:12px;border-radius:999px;background:var(--track);overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:999px;background:var(--strawberry)}
+.progress__meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap}
+.progress__saved{font:600 12px/1.2 var(--font);color:var(--ink-2);font-variant-numeric:tabular-nums}
+.legend-dots{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dot-btn{display:inline-flex;align-items:center;gap:6px;min-height:var(--tap);padding:0 12px;border-radius:999px;
+  border:1.5px solid var(--glass-border);background:#fff;font:700 13px/1 var(--font);color:var(--ink-1);cursor:pointer}
+.dot-btn[aria-pressed="true"]{border:3px solid var(--ink-1);background:var(--pink-surface)}
+.dot-btn .swatch-inline{margin-right:2px}
+
+/* ============ 库存 ============ */
+.source-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:var(--row-h);padding:10px 12px;margin-bottom:12px;
+  font:600 13px/1.4 var(--font);color:var(--ink-2)}
+.source-bar b{color:var(--ink-1);font-variant-numeric:tabular-nums}
+.source-bar .spacer{flex:1}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.kpi{min-height:88px;padding:10px 12px;background:var(--surface-solid);border:1px solid var(--glass-border);border-radius:var(--radius-m)}
+.kpi__v{display:block;font:800 24px/1.2 var(--font);font-variant-numeric:tabular-nums}
+.kpi__l{display:block;font:700 12px/1.3 var(--font);color:var(--ink-2);margin-top:2px}
+.kpi--warn{background:var(--warn-bg);border-color:var(--warn)}
+.table-wrap{padding:0;overflow-x:auto;overflow-y:hidden;margin-bottom:14px;-webkit-overflow-scrolling:touch}
+.table-wrap table{min-width:100%}
+.table-wrap table{width:100%;font-variant-numeric:tabular-nums}
+.table-wrap th{font:700 12px/1.2 var(--font);color:var(--ink-2);text-align:right;padding:10px 8px;
+  background:var(--surface-solid);border-bottom:1.5px solid var(--glass-border);white-space:nowrap}
+.table-wrap th:nth-child(1),.table-wrap th:nth-child(2){text-align:left}
+.table-wrap td{height:var(--row-h);padding:0 8px;text-align:right;font:600 15px/1.2 var(--font);
+  border-bottom:1px solid rgba(58,42,34,.08);white-space:nowrap}
+.table-wrap td:nth-child(1),.table-wrap td:nth-child(2){text-align:left}
+.table-wrap tr[data-gap="true"] td{background:var(--err-bg)}
+.table-wrap tr[data-gap="true"] td:nth-child(1){box-shadow:inset 4px 0 0 var(--err)}
+.table-wrap tr[data-stale="true"] td{background:var(--warn-bg)}
+.money{font-variant-numeric:tabular-nums}
+.alert-line{display:flex;gap:8px;align-items:flex-start;padding:12px;border-radius:var(--radius-m);
+  background:var(--warn-bg);border:1px solid var(--warn);color:var(--warn);font:700 14px/1.5 var(--font);margin-bottom:12px}
+.alert-line--ok{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
+
+/* ============ 底栏 ============ */
+.tabbar{
+  position:fixed;left:0;right:0;bottom:0;z-index:40;
+  display:grid;grid-template-columns:repeat(4,1fr);gap:4px;
+  padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));
+  background:rgba(255,252,247,.94);
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(1.15);
+  backdrop-filter:blur(var(--blur)) saturate(1.15);
+  border-top:1px solid var(--glass-border);
+  box-shadow:0 -6px 20px rgba(120,86,66,.10);
+}
+.tab{min-height:56px;min-width:var(--tap);border:0;border-radius:14px;background:transparent;
+  color:var(--ink-2);font:700 12px/1.2 var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:3px;cursor:pointer}
+.tab__icon{font-size:16px}
+.tab[aria-current="page"]{background:var(--pink-surface);color:var(--pink-ink)}
+
+/* ============ 抽屉 / 提示 ============ */
+.sheet-mask{position:fixed;inset:0;z-index:60;background:rgba(58,42,34,.44);
+  display:flex;align-items:flex-end;justify-content:center;padding:0}
+.sheet{width:100%;max-width:560px;max-height:86vh;overflow:auto;background:var(--surface-solid);
+  border-radius:22px 22px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));
+  box-shadow:0 -8px 30px rgba(58,42,34,.28);animation:cw-sheet-in var(--t-sheet) var(--ease-out)}
+@keyframes cw-sheet-in{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.sheet__head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:var(--tap);margin-bottom:8px}
+.sheet__title{font:800 20px/1.2 var(--font)}
+.sheet__close{width:var(--tap);height:var(--tap);border-radius:50%;border:1.5px solid var(--glass-border);
+  background:#fff;font:800 18px/1 var(--font);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
+.picker__item{display:flex;align-items:center;gap:10px;min-height:var(--row-h);padding:8px 10px;border-radius:12px;
+  border:1.5px solid var(--glass-border);background:#fff;cursor:pointer;text-align:left;font:700 14px/1.3 var(--font);color:var(--ink-1)}
+.picker__item[aria-pressed="true"]{border:3px solid var(--ink-1);background:var(--pink-surface)}
+.picker__item .swatch-inline{width:26px;height:26px;margin-right:0}
+.picker__item small{display:block;font:600 12px/1.3 var(--font);color:var(--ink-2)}
+.work-item{display:flex;align-items:center;gap:12px;min-height:var(--row-h);padding:10px;border-radius:12px;
+  border:1px solid var(--glass-border);background:#fff;margin-bottom:8px;width:100%;text-align:left;cursor:pointer;font:600 14px/1.3 var(--font)}
+.work-item b{font:700 16px/1.3 var(--font)}
+.work-item small{display:block;color:var(--ink-2);font:600 12px/1.3 var(--font);margin-top:2px}
+.work-thumb{width:52px;height:52px;border-radius:12px;flex:none;object-fit:cover;border:1px solid var(--glass-border);background:#fff}
+.sheet__note{font:500 13px/1.5 var(--font);color:var(--ink-2);margin-top:10px}
+.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(12px);
+  z-index:70;padding:12px 18px;border-radius:14px;background:var(--ink-1);color:#FFFCF7;
+  font:700 14px/1.4 var(--font);box-shadow:0 10px 24px rgba(58,42,34,.34);
+  opacity:0;pointer-events:none;transition:opacity var(--t-panel) var(--ease-out),transform var(--t-panel) var(--ease-out);
+  max-width:min(88vw,520px);text-align:center}
+.toast[data-show="true"]{opacity:1;transform:translateX(-50%) translateY(0)}
+textarea.copylist{width:100%;min-height:180px;padding:12px;border-radius:12px;border:1.5px solid var(--glass-border);
+  background:#fff;color:var(--ink-1);font:600 13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* ============ 识别状态（真接口） ============ */
+.upl{margin-top:12px;padding:12px;border-radius:var(--radius-m);border:1.5px solid var(--glass-border);background:#fff}
+.upl__head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}
+.upl__src{font:600 12px/1.4 var(--font);color:var(--ink-2);word-break:break-all}
+.upl__steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}
+.upl__step{display:flex;align-items:center;gap:6px;min-height:40px;padding:6px 8px;border-radius:10px;
+  border:1px solid var(--glass-border);background:#fff;font:700 12px/1.3 var(--font);color:var(--ink-2)}
+.upl__step[data-state="done"]{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
+.upl__step[data-state="now"]{border:2px solid var(--pink-ink);background:var(--pink-surface);color:var(--pink-ink)}
+.upl__step[data-state="fail"]{border:2px dashed var(--err);background:var(--err-bg);color:var(--err)}
+.upl__msg{font:600 13px/1.55 var(--font);color:var(--ink-2)}
+.upl__fix{margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--warn);
+  background:var(--warn-bg);color:var(--warn);font:600 13px/1.55 var(--font)}
+.upl__fix b{display:block;font:800 14px/1.4 var(--font);margin-bottom:4px}
+.upl__fix ul{margin:4px 0 0 18px;padding:0}
+.upl__fix li{margin:2px 0}
+
+/* ============ 整色漏检 · 补格提示 ============ */
+.hints{padding:12px;margin-bottom:12px}
+.hints__title{font:800 18px/1.2 var(--font)}
+.hints__item{padding:10px;margin-top:8px;border:2px dashed var(--warn);border-radius:var(--radius-s);background:var(--warn-bg)}
+.hints__line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font:700 14px/1.4 var(--font);color:var(--ink-1)}
+.hints__cells{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.hints__cells .btn--sm{background:#fff}
+
+/* ============ 接口设置表单 ============ */
+.field{margin:12px 0}
+.field>label{display:block;font:700 13px/1.4 var(--font);color:var(--ink-2);margin-bottom:4px}
+.field input,.field select{width:100%;min-height:var(--tap);padding:0 12px;border-radius:12px;
+  border:1.5px solid var(--glass-border);background:#fff;color:var(--ink-1);font:600 14px/1.4 var(--font)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg .btn--sm[aria-pressed="true"]{background:var(--pink-surface);border-color:var(--pink-ink);color:var(--pink-ink)}
+
+/* ============ 静态档 / 减少动效 ============ */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .blob,.sheen{display:none}
+  .glass{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--surface-solid)}
+}
+body[data-static="true"] .glass{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--surface-solid)}
+body[data-static="true"] .blob,body[data-static="true"] .sheen{display:none}
+body[data-static="true"] *{animation:none!important;transition:none!important}
+
+/* ============ 窄屏 ============ */
+.table-swipe{display:none;margin:-4px 0 12px}
+
+@media (max-width:560px){
+  .table-swipe{display:block}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hero__stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .picker{grid-template-columns:1fr}
+  .page-title{font-size:22px}
+  .suspect__item{grid-template-columns:auto 1fr;grid-template-areas:"pos mid" "ops ops"}
+  .suspect__pos{grid-area:pos}.suspect__mid{grid-area:mid}.suspect__ops{grid-area:ops;justify-content:flex-end}
+}
+</style>
+</head>
+<body data-screen="home">
+<div class="blob-layer" id="blob-layer" aria-hidden="true">
+  <div class="blob blob--1"></div>
+  <div class="blob blob--2"></div>
+  <div class="blob blob--3"></div>
+</div>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true"></span>
+      <span>
+        <span class="brand__name">豆小满</span>
+        <span class="brand__slogan">保证拼得完，不翻车</span>
+      </span>
+    </div>
+    <div class="topbar__spacer"></div>
+    <span class="stagepill" id="top-stage">逐格校正中</span>
+  </header>
+
+  <!-- ================= 屏 1 · 首页 ================= -->
+  <section class="screen" id="screen-home" aria-labelledby="home-title">
+    <div class="hero glass">
+      <div class="sheen" id="home-sheen"></div>
+      <div class="hero__head">
+        <span class="chip chip--stage" id="home-stage-chip">进行中 · 逐格校正</span>
+        <span class="chip" id="home-size-chip">24×20 · 480 格</span>
+        <span class="chip" id="home-palette-chip">6 个色号</span>
+        <span class="chip" id="home-source">示例数据（不是识别结果）</span>
+      </div>
+      <h1 class="hero__title" id="home-title">草莓挂件</h1>
+      <p class="hero__slogan">保证你拼得完，不翻车。</p>
+      <p class="hero__desc">导入后先校对格子，再看豆子够不够，最后跟着一个颜色一个颜色拼。</p>
+      <div class="hero__preview" id="home-preview" aria-hidden="true"></div>
+      <div class="stages" id="home-stages" aria-label="四个阶段"></div>
+      <div class="hero__stats" id="home-stats"></div>
+      <div class="hero__actions">
+        <button class="btn btn--cta btn--wide" id="btn-resume" type="button">接着拼</button>
+        <div class="btn-row">
+          <label class="btn btn--wide" for="file-input" id="btn-import-label">导入图纸</label>
+          <button class="btn" id="btn-ai" type="button">AI 生成（占位）</button>
+        </div>
+      </div>
+      <input id="file-input" class="sr-only" type="file" accept="image/*" aria-label="选择本地图纸图片">
+    </div>
+
+    <div class="card-solid" id="upload-card" hidden>
+      <div class="upload__row">
+        <img class="upload__thumb" id="upload-thumb" alt="本地导入预览图">
+        <div>
+          <div class="upload__name" id="upload-name">未选择文件</div>
+          <div class="upload__meta" id="upload-meta">读取中</div>
+        </div>
+      </div>
+      <div class="upl" id="upload-status" hidden>
+        <div class="upl__head">
+          <span class="status status--warn" id="upload-badge">等待识别</span>
+          <span class="upl__src" id="upload-src"></span>
+        </div>
+        <div class="upl__steps" id="upload-steps" hidden></div>
+        <p class="upl__msg" id="upload-msg"></p>
+        <div class="upl__fix" id="upload-fix" hidden>
+          <b id="upload-fix-title">怎么办</b>
+          <ul id="upload-fix-list"></ul>
+        </div>
+        <div class="btn-row" id="upload-fail-actions" hidden>
+          <button class="btn btn--cta" id="btn-retry" type="button">重新识别</button>
+          <label class="btn" for="file-input" id="btn-another">换一张图</label>
+          <button class="btn" id="btn-use-demo" type="button">切回示例数据</button>
+          <button class="btn btn--ghost" id="btn-api-settings-fail" type="button">改服务地址</button>
+        </div>
+      </div>
+      <p class="upload__note" id="upload-note" hidden></p>
+      <div class="btn-row">
+        <button class="btn" id="btn-use-upload" type="button">去看校正页</button>
+        <button class="btn btn--ghost" id="btn-restore-demo" type="button">换回草莓示例</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section__head">
+        <h2 class="section__title">快捷入口</h2>
+        <button class="btn--sm" id="btn-works-shortcut" type="button">我的作品</button>
+      </div>
+      <div class="quick">
+        <button class="btn" id="btn-quick-correct" type="button"><span aria-hidden="true">🔍</span>校正图纸<small>先看可疑格</small></button>
+        <button class="btn" id="btn-quick-assist" type="button"><span aria-hidden="true">🧩</span>辅助拼<small>一色一色来</small></button>
+        <button class="btn" id="btn-quick-stock" type="button"><span aria-hidden="true">📦</span>补货清单<small>缺色提前买</small></button>
+        <button class="btn" id="btn-quick-works" type="button"><span aria-hidden="true">🖼️</span>我的作品<small>拼完的都在</small></button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section__head">
+        <h2 class="section__title">识别服务</h2>
+        <button class="btn--sm" id="btn-api-settings" type="button">设置</button>
+      </div>
+      <div class="card-solid">
+        <p class="hint" id="api-summary">真接口 · http://127.0.0.1:8000/recognize</p>
+        <p class="hint" id="api-state">上传图纸时会真的把图发给本机识别服务，连不上会明确告诉你，不会拿假数据顶替。</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section__head"><h2 class="section__title">这个项目</h2></div>
+      <div class="card-solid">
+        <p class="hint" id="home-link-hint">四屏共用同一个项目，改一格、买一包、拼一颗都会互相记账。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 屏 2 · 图纸校正 ================= -->
+  <section class="screen" id="screen-correct" aria-labelledby="correct-title" hidden>
+    <div class="page-head">
+      <div>
+        <h2 class="page-title" id="correct-title">图纸校正</h2>
+        <p class="page-sub">只确认最可疑的几格，不用翻 480 块</p>
+        <p class="page-sub" id="correct-source">数据来源：示例数据（不是识别结果）</p>
+      </div>
+      <span class="status status--suspect" id="correct-status">⚠ 可疑 12 格</span>
+    </div>
+
+    <div class="solid legend">
+      <div class="legend__tabs" role="tablist" aria-label="图例校验筛选">
+        <button class="tab-sm" role="tab" id="tab-all" aria-selected="true" data-tab="all" type="button">全部 <span id="tab-n-all">6</span></button>
+        <button class="tab-sm" role="tab" id="tab-diff" aria-selected="false" data-tab="diff" type="button">差异 <span id="tab-n-diff">0</span></button>
+        <button class="tab-sm" role="tab" id="tab-sus" aria-selected="false" data-tab="suspect" type="button">可疑 <span id="tab-n-sus">0</span></button>
+      </div>
+      <table class="legend__table">
+        <caption class="sr-only">图例校验：识别颗数、图例颗数与差值</caption>
+        <thead>
+          <tr><th scope="col">色号</th><th scope="col">识别</th><th scope="col">图例</th><th scope="col">差值</th><th scope="col">状态</th></tr>
+        </thead>
+        <tbody id="legend-body"></tbody>
+      </table>
+      <p class="hint" id="legend-hint">差值 = 识别 − 图例，改一格立刻重算。</p>
+    </div>
+
+    <div class="solid hints" id="hints-card" hidden>
+      <div class="suspect__head">
+        <div>
+          <h3 class="hints__title" id="hints-title">整色漏检 · 补格提示</h3>
+          <p class="page-sub" id="hints-sub">图例上有这个色，网格里一颗都没认出来，给你几个能补的位置</p>
+        </div>
+        <span class="status status--warn" id="hints-badge">⚠ 待补</span>
+      </div>
+      <div id="hints-list"></div>
+    </div>
+
+    <div class="solid suspect">
+      <div class="suspect__head">
+        <div>
+          <h3 class="suspect__title" id="suspect-title">可疑格 · 12</h3>
+          <p class="page-sub">按置信度从低到高，先看最没把握的</p>
+        </div>
+        <span class="status status--err" id="suspect-badge">⚠ 待确认</span>
+      </div>
+      <div id="suspect-list"></div>
+      <div class="suspect__all">
+        <button class="btn" id="btn-suspect-next" type="button">定位到最可疑格</button>
+      </div>
+    </div>
+
+    <div class="solid canvas">
+      <div class="canvas__bar">
+        <span class="lbl">缩放</span>
+        <div class="zoom" id="correct-zoom" role="group" aria-label="画布缩放">
+          <button class="btn--sm" data-zoom="44" aria-pressed="true" type="button">44</button>
+          <button class="btn--sm" data-zoom="56" aria-pressed="false" type="button">56</button>
+          <button class="btn--sm" data-zoom="72" aria-pressed="false" type="button">72</button>
+        </div>
+        <span class="spacer"></span>
+        <span class="lbl" id="correct-zoom-hint">单格 44px · 可横向滑动</span>
+      </div>
+      <div class="canvas__scroll" id="correct-scroll">
+        <div class="grid" id="correct-grid" style="--cols:24;--cell:44px" role="grid" aria-label="草莓图纸校正网格"></div>
+      </div>
+    </div>
+
+    <div class="btn-row" style="margin-bottom:14px">
+      <button class="btn btn--cta" id="btn-to-assist" type="button">确认好了，开始拼</button>
+      <button class="btn" id="btn-to-stock" type="button">看豆子够不够</button>
+    </div>
+  </section>
+
+  <!-- ================= 屏 3 · 辅助拼 ================= -->
+  <section class="screen" id="screen-assist" aria-labelledby="assist-title" hidden>
+    <div class="page-head">
+      <div>
+        <h2 class="page-title" id="assist-title">辅助拼</h2>
+        <p class="page-sub">一次只看一个颜色，拼完自动切下一色</p>
+      </div>
+      <span class="status status--ok" id="assist-status">✓ 已保存</span>
+    </div>
+
+    <div class="solid resume" id="resume-bar" hidden>
+      <span class="resume__meta">上次进度 <b id="resume-count">0/480</b> · <span id="resume-time">--:--</span></span>
+      <button class="btn--sm" id="btn-continue" type="button">继续上次进度</button>
+      <button class="btn--sm btn--ghost" id="btn-restart" type="button">从头开始</button>
+    </div>
+
+    <div class="solid assist-head">
+      <span class="swatch" id="assist-swatch" style="background:#C8102E" aria-hidden="true"></span>
+      <div class="assist-head__txt">
+        <div class="assist-head__code" id="assist-code">A01 草莓红</div>
+        <div class="assist-head__left" id="assist-left">这一色还剩 0 颗</div>
+      </div>
+      <button class="btn--sm" id="btn-next-color" type="button">切下一色</button>
+    </div>
+
+    <div class="solid progress">
+      <div class="progress__line">
+        <span id="assist-count">0/480</span>
+        <span class="progress__pct" id="assist-pct">0%</span>
+      </div>
+      <div class="bar"><i id="assist-bar" style="width:0%"></i></div>
+      <div class="progress__meta">
+        <span class="progress__saved" id="assist-saved">上次保存 --:--</span>
+        <button class="btn--sm" id="btn-exit" type="button">保存并退出</button>
+      </div>
+      <div class="legend-dots" id="assist-dots" role="group" aria-label="切换颜色"></div>
+    </div>
+
+    <div class="solid canvas">
+      <div class="canvas__bar">
+        <span class="lbl" id="assist-canvas-hint">点当前色的格子就算拼上，再点一次取消</span>
+      </div>
+      <div class="canvas__scroll" id="assist-scroll">
+        <div class="grid" id="assist-grid" style="--cols:24;--cell:44px" role="grid" aria-label="辅助拼网格"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 屏 4 · 库存 ================= -->
+  <section class="screen" id="screen-stock" aria-labelledby="stock-title" hidden>
+    <div class="page-head">
+      <div>
+        <h2 class="page-title" id="stock-title">我的豆仓</h2>
+        <p class="page-sub">按校正后的颗数算，缺哪色先买哪色</p>
+      </div>
+      <span class="status status--err" id="stock-alert">⚠ 3 色缺货</span>
+    </div>
+
+    <div class="solid source-bar">
+      <span>需求来自校正 · <b id="stock-dv">p2-c17</b> · <span id="stock-time">--:--</span></span>
+      <span class="spacer"></span>
+      <span class="status status--ok" id="stock-sync">✓ 已同步</span>
+      <button class="btn--sm" id="btn-recalc" type="button">重算</button>
+    </div>
+
+    <div class="alert-line" id="stock-alert-line">⚠ 3 个颜色不够，先补再拼。</div>
+
+    <div class="kpis" id="stock-kpis"></div>
+
+    <div class="solid table-wrap">
+      <table>
+        <caption class="sr-only">库存对照表：需求、库存、缺口、补货量与金额</caption>
+        <thead>
+          <tr>
+            <th scope="col">色号</th><th scope="col">色名</th><th scope="col">需求</th>
+            <th scope="col">库存</th><th scope="col">缺口</th><th scope="col">建议补货</th><th scope="col">金额</th><th scope="col">操作</th>
+          </tr>
+        </thead>
+        <tbody id="stock-body"></tbody>
+      </table>
+    </div>
+
+    <p class="hint table-swipe" id="stock-swipe">表格可以左右滑动，看全「补货量」和「操作」。</p>
+
+    <button class="btn btn--cta btn--wide" id="btn-copy" type="button">复制补货清单</button>
+    <p class="hint" id="stock-hint">拼完自动扣库存，缺色提前喊你。金额均为人民币。</p>
+  </section>
+</div>
+
+<nav class="tabbar" aria-label="主导航">
+  <button class="tab" data-nav="home" type="button"><span class="tab__icon" aria-hidden="true">🏠</span>首页</button>
+  <button class="tab" data-nav="correct" type="button"><span class="tab__icon" aria-hidden="true">🔍</span>校正</button>
+  <button class="tab" data-nav="assist" type="button"><span class="tab__icon" aria-hidden="true">🧩</span>辅助拼</button>
+  <button class="tab" data-nav="stock" type="button"><span class="tab__icon" aria-hidden="true">📦</span>库存</button>
+</nav>
+
+<div class="sheet-mask" id="sheet-mask" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet__head">
+      <h3 class="sheet__title" id="sheet-title">标题</h3>
+      <button class="sheet__close" id="sheet-close" type="button" aria-label="关闭">×</button>
+    </div>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+'use strict';
+
+/* =========================================================
+   0. 色板（MVP 演示用 6 色，真实色板由 core / data 提供）
+   ========================================================= */
+var PALETTE = [
+  {code:'A01', name:'草莓红', hex:'#C8102E'},
+  {code:'A02', name:'深莓红', hex:'#8E0E22'},
+  {code:'A03', name:'奶油白', hex:'#FFF3E4'},
+  {code:'A04', name:'叶片绿', hex:'#3F7D4E'},
+  {code:'A05', name:'深叶绿', hex:'#245A34'},
+  {code:'A06', name:'籽黄',   hex:'#E8B23A'}
+];
+var PALETTE_MAP = {};
+PALETTE.forEach(function(p){ PALETTE_MAP[p.code] = p; });
+
+/* 设计令牌（必须与 :root 保持一致，selftest 会交叉核对） */
+var TOKENS = {
+  bgCream:'#FFF8EE', surfaceSolid:'#FFFCF7', glassWorst:'#FFFBF6',
+  ink1:'#3A2A22', ink2:'#6B5648', ink3:'#7A6558',
+  strawberry:'#C8102E', pinkInk:'#7A1626', pinkSurface:'#FCE4E8',
+  ok:'#1F6F43', okBg:'#E9F4EC',
+  warn:'#8A4B00', warnBg:'#FFF1DC',
+  err:'#B3261E', errBg:'#FDECEA',
+  creamBtn1:'#FFF6EA', creamBtn2:'#FFE9CF', creamBtnEdge:'#E0C9AC',
+  dangerWhite:'#FFFFFF'
+};
+
+var COLS = 24, ROWS = 20, TOTAL = COLS * ROWS;
+var PACK = {size:100, price:9.9, currency:'CNY', label:'100 颗/包'};
+var STORAGE_KEY = 'dxm.v1.project';
+var SEED_VERSION = 'p2-c17';
+var API_STORAGE_KEY = 'dxm.v1.api';
+/* 阈值只有一个来源：core/API.md 的 --threshold 默认值
+   （core.recognition.DEFAULT_CONFIDENCE_THRESHOLD = 0.70）。
+   前端不另立一套：识别服务在响应里带 threshold 就以服务为准。 */
+var CORE_THRESHOLD = 0.70;
+var SUSPECT_THRESHOLD = CORE_THRESHOLD;
+
+/* 草莓图纸（'.'=奶油白  r=草莓红  b=深莓红  g=叶片绿  h=深叶绿  s=籽黄） */
+var ART = [
+  '........................',
+  '..........g...g.........',
+  '........ggggggggg.......',
+  '.......ggghggghgg.......',
+  '......gggggggggggggg....',
+  '.....rrrrrrrrrrrrrrr....',
+  '....rrrrrrrrrrrrrrrrr...',
+  '....rrrsrrrrrrrsrrrrr...',
+  '....rrrrrrrbbrrrrrrrr...',
+  '....rrsrrrrrrrrrsrrrrr..',
+  '.....rrrrrrrrrrrrrrrr...',
+  '.....rrrsrrrrrrrsrrrr...',
+  '......rrrrrrbbrrrrrrr...',
+  '......rrrsrrrrrsrrrr....',
+  '.......rrrrrrrrrrrr.....',
+  '.......rrrsrrrrrsrr.....',
+  '........rrrrrrrrrr......',
+  '.........rrrrrrrr.......',
+  '..........rrrrrr........',
+  '........................'
+];
+var ART_CODE = {'.':'A03', r:'A01', b:'A02', g:'A04', h:'A05', s:'A06'};
+
+/* =========================================================
+   1. 纯函数：颜色 / 哈希 / 计数
+   ========================================================= */
+function hash01(str){
+  var h = 2166136261 >>> 0;
+  for (var i = 0; i < str.length; i++){
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h / 4294967296;
+}
+function clamp(v, lo, hi){ return Math.min(hi, Math.max(lo, v)); }
+function round3(v){ return Math.round(v * 1000) / 1000; }
+function pad2(n){ return String(n).padStart(2, '0'); }
+function fmtClock(ts){
+  if (!ts) return '--:--';
+  var d = new Date(ts);
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+function money(v){ return '¥' + Number(v).toFixed(2); }
+
+function hexToRgb(hex){
+  var h = String(hex).replace('#','');
+  if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+  return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
+}
+function relLum(hex){
+  var rgb = hexToRgb(hex).map(function(v){
+    var c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+function contrast(a, b){
+  var la = relLum(a), lb = relLum(b);
+  var hi = Math.max(la, lb), lo = Math.min(la, lb);
+  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+}
+function inkOn(hex){
+  return contrast(hex, TOKENS.surfaceSolid) >= contrast(hex, TOKENS.ink1) ? TOKENS.surfaceSolid : TOKENS.ink1;
+}
+
+/* sRGB -> Lab（与 core/palette.py 同一 sRGB 传输函数与 D65 白点） */
+function srgbToLab(rgb){
+  var lin = rgb.map(function(v){
+    var c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  var X = 0.4124564*lin[0] + 0.3575761*lin[1] + 0.1804375*lin[2];
+  var Y = 0.2126729*lin[0] + 0.7151522*lin[1] + 0.0721750*lin[2];
+  var Z = 0.0193339*lin[0] + 0.1191920*lin[1] + 0.9503041*lin[2];
+  var xr = X / 0.95047, yr = Y, zr = Z / 1.08883, d = 6/29;
+  function f(t){ return t > d*d*d ? Math.cbrt(t) : t/(3*d*d) + 4/29; }
+  var fx = f(xr), fy = f(yr), fz = f(zr);
+  return [116*fy - 16, 500*(fx - fy), 200*(fy - fz)];
+}
+var PALETTE_LAB = PALETTE.map(function(p){ return srgbToLab(hexToRgb(p.hex)); });
+function deltaE(i, lab){
+  var p = PALETTE_LAB[i];
+  return Math.sqrt(Math.pow(p[0]-lab[0],2) + Math.pow(p[1]-lab[1],2) + Math.pow(p[2]-lab[2],2));
+}
+function nearestCode(rgb){
+  var lab = srgbToLab(rgb), best = Infinity, second = Infinity, index = 0;
+  for (var i = 0; i < PALETTE.length; i++){
+    var d = deltaE(i, lab);
+    if (d < best){ second = best; best = d; index = i; }
+    else if (d < second){ second = d; }
+  }
+  if (!isFinite(second)) second = best + 1;
+  return {code:PALETTE[index].code, best:best, second:second};
+}
+
+function countCodes(codes){
+  var out = {};
+  codes.forEach(function(row){
+    row.forEach(function(code){ out[code] = (out[code] || 0) + 1; });
+  });
+  return out;
+}
+function cloneCodes(codes){ return codes.map(function(row){ return row.slice(); }); }
+
+/* =========================================================
+   2. 纯函数：图纸 / 校正 / 库存 / 进度
+   ========================================================= */
+function artToCodes(){
+  return ART.map(function(line){
+    var chars = line.split('');
+    while (chars.length < COLS) chars.push('.');
+    return chars.slice(0, COLS).map(function(ch){ return ART_CODE[ch] || 'A03'; });
+  });
+}
+function pickSwapCells(artCodes, want, fromCode, toCode){
+  var list = [];
+
+  for (var y = 0; y < artCodes.length; y++){
+    for (var x = 0; x < artCodes[y].length; x++){
+      if (artCodes[y][x] === fromCode){
+        list.push({x:x, y:y, k:hash01('pick' + x + ',' + y)});
+      }
+    }
+  }
+  list.sort(function(a, b){ return a.k - b.k; });
+  return list.slice(0, want).map(function(c){ return {x:c.x, y:c.y, to:toCode}; });
+}
+
+/* ---------- 色号表：core 只给色号不给色值，色值从上传原图里取 ---------- */
+function rgbToHex(rgb){
+  return '#' + rgb.map(function(v){
+    return ('0' + Math.max(0, Math.min(255, Math.round(v))).toString(16)).slice(-2);
+  }).join('').toUpperCase();
+}
+function hslToHex(h, s, l){
+  var c = (1 - Math.abs(2*l - 1)) * s, hp = (h % 360) / 60, x = c * (1 - Math.abs(hp % 2 - 1));
+  var rgb = hp < 1 ? [c,x,0] : hp < 2 ? [x,c,0] : hp < 3 ? [0,c,x]
+          : hp < 4 ? [0,x,c] : hp < 5 ? [x,0,c] : [c,0,x];
+  var m = l - c/2;
+  return rgbToHex(rgb.map(function(v){ return (v + m) * 255; }));
+}
+/* 兜底占位色：色号哈希出来的稳定色，只在原图取不到颜色时用 */
+function fallbackHex(code){
+  return hslToHex(Math.floor(hash01('hex:' + code) * 360),
+    0.42 + 0.34 * hash01('sat:' + code), 0.48 + 0.18 * hash01('lum:' + code));
+}
+function paletteIndex(list){
+  var map = {};
+  list.forEach(function(p){ map[p.code] = p; });
+  return map;
+}
+function demoEntry(code){ return PALETTE_MAP[code] || null; }
+/* 把 core 的色号集合做成前端色号表：色号 + 色名 + 色值 */
+function buildPalette(codes, legendCounts, candidates, hints, hexMap, blankCode){
+  hexMap = hexMap || {};
+  var seen = {};
+  function mark(code){ if (code !== null && code !== undefined) seen[String(code)] = true; }
+  codes.forEach(function(row){ row.forEach(mark); });
+  if (legendCounts) Object.keys(legendCounts).forEach(mark);
+  if (candidates) Object.keys(candidates).forEach(function(key){
+    (candidates[key] || []).forEach(mark);
+  });
+  (hints || []).forEach(function(h){
+    mark(h.code);
+    (h.cells || []).forEach(function(c){
+      var row = codes[c.y];
+      if (row && row[c.x] !== undefined) mark(row[c.x]);
+    });
+  });
+  return Object.keys(seen).sort().map(function(code){
+    var demo = demoEntry(code);
+    var hex = hexMap[code] || (demo ? demo.hex : fallbackHex(code));
+    var name = demo ? demo.name : (blankCode && code === blankCode ? '空格' : '');
+    return {code:code, name:name, hex:hex, approx:!hexMap[code] && !demo};
+  });
+}
+function paletteFromCodes(codes){
+  var seen = {};
+  codes.forEach(function(row){ row.forEach(function(c){ seen[String(c)] = true; }); });
+  return Object.keys(seen).sort().map(function(code){
+    var demo = demoEntry(code);
+    return {code:code, name:demo ? demo.name : '', hex:demo ? demo.hex : fallbackHex(code), approx:false};
+  });
+}
+function paletteOf(state){
+  if (state && state.palette && state.palette.length) return state.palette;
+  return PALETTE;
+}
+function codeEntry(state, code){
+  var own = state && state.paletteMap ? state.paletteMap[code] : null;
+  if (own) return own;
+  var demo = demoEntry(code);
+  if (demo) return demo;
+  return {code:String(code), name:'', hex:fallbackHex(String(code)), approx:true};
+}
+function codeText(state, code){
+  var e = codeEntry(state, code);
+  return e.name ? e.code + ' ' + e.name : e.code;
+}
+/* 真正要买/要拼的色号：空格色号不算豆子 */
+function presentCodes(state){
+  var counted = countCodes(state.codes);
+  return paletteOf(state).filter(function(p){
+    return counted[p.code] && p.code !== state.blankCode;
+  }).map(function(p){ return p.code; });
+}
+/* 换图时把老项目里同色号的库存带过来，别让用户白补一次 */
+function carryStock(prev, codes){
+  var out = {};
+  if (!prev || !prev.stock) return out;
+  var seen = countCodes(codes);
+  Object.keys(seen).forEach(function(code){
+    if (prev.stock[code] !== undefined) out[code] = prev.stock[code];
+  });
+  return out;
+}
+
+function buildDemo(now){
+  var legendCodes = artToCodes();
+  var codes = cloneCodes(legendCodes);
+  var swaps = pickSwapCells(legendCodes, 6, 'A01', 'A02')
+    .concat(pickSwapCells(legendCodes, 6, 'A04', 'A05'));
+  var swapSet = {};
+  swaps.forEach(function(s){ codes[s.y][s.x] = s.to; swapSet[s.y*COLS + s.x] = true; });
+
+  var conf = legendCodes.map(function(row, y){
+    return row.map(function(_, x){
+      var k = hash01('conf' + x + ',' + y);
+      return swapSet[y*COLS + x] ? round3(0.41 + 0.30*k) : round3(0.75 + 0.24*k);
+    });
+  });
+
+  var placed = [];
+  for (var y = 0; y < ROWS && placed.length < 128; y++){
+    for (var x = 0; x < COLS && placed.length < 128; x++){
+      if (codes[y][x] === 'A01') placed.push(y*COLS + x);
+    }
+  }
+
+  return {
+    projectId:'strawberry-001',
+    name:'草莓挂件',
+    source:'demo',
+    sourceLabel:'示例数据（不是识别结果）',
+    cols:COLS, rows:ROWS,
+    patternVersion:2,
+    legendCodes:legendCodes,
+    legendCounts:countCodes(legendCodes),
+    legendStatus:'available',
+    codes:codes,
+    conf:conf,
+    corrections:[],
+    resolved:{},
+    palette:PALETTE.slice(),
+    paletteMap:PALETTE_MAP,
+    threshold:SUSPECT_THRESHOLD,
+    missingHints:[],
+    candidates:{},
+    blankCode:null,
+    dataVersion:SEED_VERSION,
+    invVersion:SEED_VERSION,
+    stock:{A01:120, A02:30, A03:260, A04:12, A05:20, A06:6},
+    placed:placed,
+    assistColor:'A01',
+    cursor:{x:0, y:0},
+    checkpointTs:now || Date.now(),
+    updatedAt:now || Date.now()
+  };
+}
+
+/* 导入的图纸（mock 与 core 两条路共用）
+   extras: palette / threshold / legendCounts / legendStatus / missingHints /
+           candidates / blankCode / source / sourceLabel / stock / dataVersion */
+function buildFromCodes(name, codes, conf, now, extras){
+  extras = extras || {};
+  var rows = codes.length, cols = codes[0].length;
+  var palette = extras.palette || paletteFromCodes(codes);
+  var legendCounts = extras.legendCounts === undefined ? countCodes(codes) : extras.legendCounts;
+  var dataVersion = extras.dataVersion || 'p1-c0';
+  return {
+    projectId:'upload-' + Math.round((now || Date.now()) / 1000),
+    name:name || '导入的图纸',
+    source:extras.source || 'mock',
+    sourceLabel:extras.sourceLabel || '本地示例像素化（不是真识别）',
+    cols:cols, rows:rows,
+    patternVersion:1,
+    legendCodes:cloneCodes(codes),
+    legendCounts:legendCounts,
+    legendStatus:extras.legendStatus || (legendCounts ? 'available' : 'not_found'),
+    inconsistentCodes:extras.inconsistentCodes || [],
+    codes:codes,
+    conf:conf,
+    corrections:[],
+    resolved:{},
+    palette:palette,
+    paletteMap:paletteIndex(palette),
+    threshold:extras.threshold || SUSPECT_THRESHOLD,
+    missingHints:extras.missingHints || [],
+    candidates:extras.candidates || {},
+    blankCode:extras.blankCode || null,
+    dataVersion:dataVersion,
+    invVersion:dataVersion,
+    stock:extras.stock || {},
+    placed:[],
+    assistColor:(palette[0] && palette[0].code) || 'A01',
+    cursor:{x:0, y:0},
+    checkpointTs:now || Date.now(),
+    updatedAt:now || Date.now()
+  };
+}
+
+/* core 识别 JSON -> 前端项目状态（字段照 core/API.md，一个不改）
+   extras: {hexMap, stock, api} */
+function coreToState(payload, name, now, extras){
+  extras = extras || {};
+  if (!payload || !payload.codes || !payload.codes.length) throw new Error('core 返回的 JSON 缺少 codes');
+  var cols = payload.columns || payload.codes[0].length;
+  var rows = payload.rows || payload.codes.length;
+  var codes = payload.codes.map(function(row){ return row.slice(0, cols); });
+  var conf = (payload.confidence && payload.confidence.length ? payload.confidence : codes.map(function(row){
+    return row.map(function(){ return 1; });
+  })).map(function(row){ return row.slice(0, cols); });
+
+  /* 可疑格：low_confidence 与 suspicious_cells 都是 1 基坐标，这里减 1 对齐数组下标 */
+  (payload.low_confidence || []).concat(payload.suspicious_cells || []).forEach(function(cell){
+    var y = cell.row - 1, x = cell.column - 1;
+    if (y >= 0 && y < rows && x >= 0 && x < cols && codes[y] && codes[y][x] !== undefined &&
+        typeof cell.confidence === 'number'){
+      conf[y][x] = Math.min(conf[y][x], cell.confidence);
+    }
+  });
+
+  /* 图例校验：优先 legend.counts，其次 color_stats 里非 null 的 legend 读数 */
+  var legend = payload.legend || {};
+  var legendCounts = {};
+  if (legend.counts && Object.keys(legend.counts).length){
+    legendCounts = legend.counts;
+  } else if (payload.color_stats){
+    payload.color_stats.forEach(function(row){
+      if (row && row.legend !== null && row.legend !== undefined) legendCounts[row.code] = row.legend;
+    });
+  }
+  var hasLegend = Object.keys(legendCounts).length > 0;
+
+  /* 整色漏检补格提示：candidate_cells 的 row / column 也是 1 基 */
+  var hints = (payload.missing_color_hints || []).map(function(h){
+    return {
+      code:h.code,
+      missing_count:h.missing_count,
+      legend:legendCounts[h.code] === undefined ? null : legendCounts[h.code],
+      cells:(h.candidate_cells || []).map(function(c){
+        return {x:c.column - 1, y:c.row - 1, basis:c.basis || 'unknown'};
+      }).filter(function(c){ return c.x >= 0 && c.y >= 0 && c.y < rows && c.x < cols; })
+    };
+  });
+
+  /* 可疑格候选色号：suspicious_cells[].candidate_codes，最多 3 个 */
+  var cand = {};
+  (payload.suspicious_cells || []).forEach(function(cell){
+    var key = (cell.row - 1) + ',' + (cell.column - 1);
+    if (cell.candidate_codes && cell.candidate_codes.length) cand[key] = cell.candidate_codes.slice(0, 3);
+  });
+
+  var hexMap = extras.hexMap || {};
+  var blankCode = payload.blank_code || null;
+  var palette = buildPalette(codes, hasLegend ? legendCounts : null, cand, hints, hexMap, blankCode);
+  /* 阈值只认服务实际生效的值：core 在响应里回 confidence_threshold */
+  var threshold = typeof payload.confidence_threshold === 'number' ? payload.confidence_threshold
+    : (typeof payload.threshold === 'number' ? payload.threshold : CORE_THRESHOLD);
+
+  var state = buildFromCodes(name || '导入的图纸', codes, conf, now, {
+    palette:palette,
+    threshold:threshold,
+    legendCounts:hasLegend ? legendCounts : null,
+    legendStatus:legend.status || (hasLegend ? 'available' : 'not_found'),
+    inconsistentCodes:legend.inconsistent_codes || [],
+    missingHints:hints,
+    candidates:cand,
+    blankCode:blankCode,
+    source:'core',
+    sourceLabel:'真识别 · core 接口',
+    stock:extras.stock || {},
+    dataVersion:'core-c0'
+  });
+  state.corePalette = payload.palette || null;
+  state.modelVersion = payload.model_version || null;
+  state.suspiciousTotal = typeof payload.suspicious_total === 'number'
+    ? payload.suspicious_total
+    : (payload.suspicious_cells || []).length;
+  state.reviewLimit = typeof payload.review_limit === 'number' ? payload.review_limit : null;
+  /* 只有「图纸里真有的色号」取不到颜色时才算近似，候选色号不算 */
+  state.paletteApprox = palette.some(function(p){
+    return p.approx && (countCodes(codes)[p.code] || 0) > 0;
+  });
+  state.coreApi = extras.api ? {
+    url:extras.api.url, status:extras.api.status, ms:extras.api.ms, transport:extras.api.transport
+  } : null;
+  return state;
+}
+
+/* 还有效的整色漏检提示：提示里的候选格都被确认/改过就不再提示 */
+function openHints(state){
+  return (state.missingHints || []).filter(function(h){
+    return (h.cells || []).some(function(c){
+      return !isResolved(state, c.x, c.y) && state.codes[c.y][c.x] !== h.code;
+    });
+  }).map(function(h){
+    return {
+      code:h.code, missing:h.missing_count, legend:h.legend,
+      cells:(h.cells || []).filter(function(c){
+        return !isResolved(state, c.x, c.y) && state.codes[c.y][c.x] !== h.code;
+      })
+    };
+  });
+}
+
+function isResolved(state, x, y){
+  return !!(state.resolved && state.resolved[y + ',' + x]);
+}
+function suspectCells(state){
+  var th = typeof state.threshold === 'number' ? state.threshold : SUSPECT_THRESHOLD;
+  var out = [];
+  for (var y = 0; y < state.rows; y++){
+    for (var x = 0; x < state.cols; x++){
+      var c = state.conf[y][x];
+      if (c < th && !isResolved(state, x, y)){
+        out.push({x:x, y:y, code:state.codes[y][x], conf:c});
+      }
+    }
+  }
+  out.sort(function(a, b){ return a.conf - b.conf || a.y - b.y || a.x - b.x; });
+  return out;
+}
+function bumpVersion(state){
+  var m = /^p(\d+)-c(\d+)$/.exec(state.dataVersion || '');
+  var count = m ? Number(m[2]) + 1 : 1;
+  var pv = m ? m[1] : state.patternVersion;
+  state.dataVersion = 'p' + pv + '-c' + count;
+  return state.dataVersion;
+}
+function applyCorrection(state, x, y, code){
+  if (!PALETTE_MAP[code] && !(state.paletteMap && state.paletteMap[code])) throw new Error('未知色号：' + code);
+  var from = state.codes[y][x];
+  if (from !== code) state.codes[y][x] = code;
+  state.resolved[y + ',' + x] = true;
+  state.conf[y][x] = 1;
+  state.corrections.push({x:x, y:y, from:from, to:code, ts:Date.now()});
+  bumpVersion(state);
+  state.updatedAt = Date.now();
+  return state;
+}
+function confirmSuspect(state, x, y){
+  state.resolved[y + ',' + x] = true;
+  state.conf[y][x] = 1;
+  state.updatedAt = Date.now();
+  return state;
+}
+
+function legendRows(state){
+  var recog = countCodes(state.codes);
+  var legend = state.legendCounts || {};
+  var codes = {};
+  Object.keys(recog).forEach(function(code){ codes[code] = true; });
+  Object.keys(legend).forEach(function(code){ codes[code] = true; });
+  if (state.blankCode) delete codes[state.blankCode];   /* 空格不是豆子，不计颗数 */
+  return Object.keys(codes).sort().map(function(code){
+    var p = codeEntry(state, code);
+    var r = recog[p.code] || 0;
+    var has = Object.prototype.hasOwnProperty.call(legend, p.code) && legend[p.code] !== null;
+    var l = has ? legend[p.code] : null;
+    var diff = has ? r - l : null;
+    return {
+      code:p.code, name:p.name, hex:p.hex, label:codeText(state, p.code),
+      recog:r, legend:l, diff:diff,
+      sign: diff === null ? 'unknown' : (diff === 0 ? 'equal' : (diff > 0 ? 'over' : 'under')),
+      status: diff === null ? '无图例' : (diff === 0 ? '一致' : '差异')
+    };
+  });
+}
+
+function stockRows(state){
+  var need = countCodes(state.codes);
+  var stock = state.stock || {};
+  var codes = {};
+  Object.keys(need).forEach(function(code){ codes[code] = true; });
+  Object.keys(stock).forEach(function(code){ codes[code] = true; });
+  paletteOf(state).forEach(function(p){ if (need[p.code] || stock[p.code]) codes[p.code] = true; });
+  if (state.blankCode) delete codes[state.blankCode];
+  return Object.keys(codes).sort().map(function(code){
+    var p = codeEntry(state, code);
+    var n = need[p.code] || 0, s = stock[p.code] || 0;
+    var gap = Math.max(0, n - s);
+    var packs = gap > 0 ? Math.ceil(gap / PACK.size) : 0;
+    return {
+      code:p.code, name:p.name, hex:p.hex, label:codeText(state, p.code),
+      need:n, stock:s, gap:gap,
+      packs:packs, restock:packs * PACK.size,
+      amount: Math.round(packs * PACK.price * 100) / 100,
+      enough: gap === 0
+    };
+  });
+}
+function stockTotals(state){
+  var rows = stockRows(state);
+  var t = {need:0, stock:0, gap:0, packs:0, amount:0, shortColors:0, rows:rows};
+  rows.forEach(function(r){
+    t.need += r.need; t.stock += r.stock; t.gap += r.gap;
+    t.packs += r.packs; t.amount += r.amount;
+    if (r.gap > 0) t.shortColors++;
+  });
+  t.amount = Math.round(t.amount * 100) / 100;
+  return t;
+}
+
+function restockText(state, clock){
+  var t = stockTotals(state);
+  var lines = [];
+  lines.push('【豆小满】补货清单');
+  lines.push('项目：' + state.name + '（' + state.cols + '×' + state.rows + ' · ' + state.cols*state.rows + ' 格 · 图纸 ' + state.dataVersion + '）');
+  var short = t.rows.filter(function(r){ return r.gap > 0; });
+  if (!short.length){
+    lines.push('豆子都够，今天不用买。');
+  } else {
+    lines.push('缺 ' + t.shortColors + ' 色，按缺口排好了：');
+    short.forEach(function(r, i){
+      lines.push((i+1) + '. ' + r.label + '：需要 ' + r.need + ' 颗，库存 ' + r.stock +
+        ' 颗，缺 ' + r.gap + ' 颗 → 建议补 ' + r.packs + ' 包（' + r.restock + ' 颗），' + money(r.amount));
+    });
+    lines.push('合计：' + t.packs + ' 包 · ' + (t.packs * PACK.size) + ' 颗 · ' + money(t.amount) + '（人民币）');
+  }
+  lines.push('生成时间：' + clock);
+  return lines.join('\n');
+}
+
+function progress(state){
+  var total = state.cols * state.rows;
+  var placed = (state.placed || []).length;
+  return {placed:placed, total:total, pct: total ? Math.round(placed / total * 100) : 0};
+}
+function togglePlaced(state, index){
+  var x = index % state.cols, y = Math.floor(index / state.cols);
+  var code = state.codes[y][x];
+  if (code !== state.assistColor){
+    return {ok:false, code:code, reason:'这一格是 ' + code + '，当前只拼 ' + state.assistColor};
+  }
+  var at = state.placed.indexOf(index);
+  if (at >= 0) state.placed.splice(at, 1);
+  else state.placed.push(index);
+  state.cursor = {x:x, y:y};
+  state.checkpointTs = Date.now();
+  state.updatedAt = state.checkpointTs;
+  return {ok:true, placed: at < 0, code:code};
+}
+function remainingOfColor(state, code){
+  var left = 0;
+  for (var y = 0; y < state.rows; y++){
+    for (var x = 0; x < state.cols; x++){
+      if (state.codes[y][x] === code && state.placed.indexOf(y*state.cols + x) < 0) left++;
+    }
+  }
+  return left;
+}
+function nextColor(state){
+  var codes = presentCodes(state);
+  if (!codes.length) return state.assistColor;
+  var i = codes.indexOf(state.assistColor);
+  return codes[(i + 1) % codes.length];
+}
+
+/* =========================================================
+   3. 存储序列化
+   ========================================================= */
+function serialize(state){ return JSON.stringify(state); }
+function deserialize(raw){
+  try{
+    var s = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!s || !s.codes || !s.codes[0] || !s.conf || !s.legendCodes) return null;
+    if (s.codes.length !== s.rows || s.codes[0].length !== s.cols) return null;
+    if (!Array.isArray(s.placed)) s.placed = [];
+    if (!s.stock) s.stock = {};
+    if (!s.resolved) s.resolved = {};
+    if (!s.palette || !s.palette.length) s.palette = paletteFromCodes(s.codes);
+    s.paletteMap = paletteIndex(s.palette);
+    if (typeof s.threshold !== 'number') s.threshold = SUSPECT_THRESHOLD;
+    if (!Array.isArray(s.missingHints)) s.missingHints = [];
+    if (!s.candidates) s.candidates = {};
+    if (!s.source) s.source = 'demo';
+    if (!s.sourceLabel) s.sourceLabel = '';
+    return s;
+  } catch (e){ return null; }
+}
+
+/* =========================================================
+   4. 上传图纸：本地示例像素化（只给 mock 路径用）+ 原图取色
+   ========================================================= */
+function codesFromPixels(pixels, width, height, cols, rows){
+  var codes = [], conf = [];
+  var bw = width / cols, bh = height / rows;
+  for (var y = 0; y < rows; y++){
+    var codeRow = [], confRow = [];
+    for (var x = 0; x < cols; x++){
+      var r = 0, g = 0, b = 0, n = 0;
+      var x0 = Math.floor(x*bw), x1 = Math.max(x0+1, Math.floor((x+1)*bw));
+      var y0 = Math.floor(y*bh), y1 = Math.max(y0+1, Math.floor((y+1)*bh));
+      for (var py = y0; py < y1 && py < height; py++){
+        for (var px = x0; px < x1 && px < width; px++){
+          var i = (py*width + px) * 4;
+          var a = pixels[i+3] === undefined ? 255 : pixels[i+3];
+          var w = a / 255;
+          r += pixels[i] * w + 255 * (1 - w);
+          g += pixels[i+1] * w + 255 * (1 - w);
+          b += pixels[i+2] * w + 255 * (1 - w);
+          n++;
+        }
+      }
+      n = n || 1;
+      var near = nearestCode([r/n, g/n, b/n]);
+      codeRow.push(near.code);
+      var sep = near.second > 0 ? (near.second - near.best) / near.second : 1;
+      confRow.push(round3(clamp(0.35 + 0.65 * Math.exp(-near.best / 18) * (0.5 + 0.5 * sep), 0.3, 0.99)));
+    }
+    codes.push(codeRow); conf.push(confRow);
+  }
+  return {codes:codes, conf:conf};
+}
+
+/* ---------- 从上传原图按 core 给的网格取每个色号的真实色值 ----------
+   core 只回色号不回色值，色值就从原图对应格子里平均出来：
+   x_lines / y_lines 是取色平面像素边界，image_to_grid 负责投回原图。 */
+function loadImageEl(src){
+  return new Promise(function(res, rej){
+    var img = new Image();
+    img.onload = function(){ res(img); };
+    img.onerror = function(){ rej(new Error('图片读不出来')); };
+    img.src = src;
+  });
+}
+function invertMatrix(m){
+  var a = m[0][0], b = m[0][1], c = m[0][2];
+  var d = m[1][0], e = m[1][1], f = m[1][2];
+  var g = m[2][0], h = m[2][1], i = m[2][2];
+  var det = a*(e*i - f*h) - b*(d*i - f*g) + c*(d*h - e*g);
+  if (!det) return null;
+  return [
+    [(e*i - f*h)/det, (c*h - b*i)/det, (b*f - c*e)/det],
+    [(f*g - d*i)/det, (a*i - c*g)/det, (c*d - a*f)/det],
+    [(d*h - e*g)/det, (b*g - a*h)/det, (a*e - b*d)/det]
+  ];
+}
+function applyMatrix(m, x, y){
+  var w = m[2][0]*x + m[2][1]*y + m[2][2];
+  if (!w) return null;
+  return [(m[0][0]*x + m[0][1]*y + m[0][2]) / w, (m[1][0]*x + m[1][1]*y + m[1][2]) / w];
+}
+function sampleWithImage(img, payload){
+  var codes = payload.codes, rows = payload.rows || codes.length;
+  var cols = payload.columns || codes[0].length;
+  var natW = img.naturalWidth || img.width, natH = img.naturalHeight || img.height;
+  if (!natW || !natH) return {};
+  var scale = Math.min(1, 1600 / Math.max(natW, natH));
+  var w = Math.max(1, Math.round(natW * scale)), h = Math.max(1, Math.round(natH * scale));
+  var canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  var ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, w, h);
+  var data = ctx.getImageData(0, 0, w, h).data;
+  var xl = payload.x_lines, yl = payload.y_lines;
+  var planeW = (xl && xl.length === cols + 1) ? xl[cols] - xl[0] : natW;
+  var planeH = (yl && yl.length === rows + 1) ? yl[rows] - yl[0] : natH;
+  var uniform = !(xl && xl.length === cols + 1 && yl && yl.length === rows + 1);
+  var mat = payload.image_to_grid;
+  var inv = (mat && mat.length === 3 && mat[0] && mat[0].length === 3) ? invertMatrix(mat) : null;
+  function gridPoint(gx, gy){
+    if (inv){
+      var p = applyMatrix(inv, gx, gy);
+      if (p) return p;
+    }
+    return [gx, gy];
+  }
+  var sums = {}, counts = {};
+  for (var y = 0; y < rows; y++){
+    for (var x = 0; x < cols; x++){
+      var code = codes[y][x] === null || codes[y][x] === undefined ? '' : String(codes[y][x]);
+      var gx0, gx1, gy0, gy1;
+      if (uniform){
+        gx0 = x * planeW / cols; gx1 = (x + 1) * planeW / cols;
+        gy0 = y * planeH / rows; gy1 = (y + 1) * planeH / rows;
+      } else {
+        gx0 = xl[x]; gx1 = xl[x + 1]; gy0 = yl[y]; gy1 = yl[y + 1];
+      }
+      var pts = [gridPoint(gx0, gy0), gridPoint(gx1, gy1), gridPoint(gx0, gy1), gridPoint(gx1, gy0)];
+      var xs = pts.map(function(p){ return p[0] * scale; });
+      var ys = pts.map(function(p){ return p[1] * scale; });
+      var bx0 = Math.max(0, Math.floor(Math.min.apply(null, xs)));
+      var bx1 = Math.min(w - 1, Math.ceil(Math.max.apply(null, xs)));
+      var by0 = Math.max(0, Math.floor(Math.min.apply(null, ys)));
+      var by1 = Math.min(h - 1, Math.ceil(Math.max.apply(null, ys)));
+      if (bx1 <= bx0 || by1 <= by0) continue;
+      /* 只取格子中间 40%，避开格线和边缘 */
+      var ix0 = bx0 + Math.round((bx1 - bx0) * 0.3), ix1 = bx1 - Math.round((bx1 - bx0) * 0.3);
+      var iy0 = by0 + Math.round((by1 - by0) * 0.3), iy1 = by1 - Math.round((by1 - by0) * 0.3);
+      if (ix1 < ix0) ix1 = ix0;
+      if (iy1 < iy0) iy1 = iy0;
+      var step = Math.max(1, Math.floor(Math.sqrt(((ix1 - ix0 + 1) * (iy1 - iy0 + 1)) / 120)) || 1);
+      var sum = sums[code] || (sums[code] = [0, 0, 0]);
+      for (var py = iy0; py <= iy1; py += step){
+        for (var px = ix0; px <= ix1; px += step){
+          var i = (py * w + px) * 4;
+          if (data[i + 3] < 16) continue;
+          sum[0] += data[i]; sum[1] += data[i + 1]; sum[2] += data[i + 2];
+          counts[code] = (counts[code] || 0) + 1;
+        }
+      }
+    }
+  }
+  var out = {};
+  Object.keys(sums).forEach(function(code){
+    var n = counts[code] || 0;
+    if (!code || !n) return;
+    var s = sums[code];
+    out[code] = rgbToHex([s[0]/n, s[1]/n, s[2]/n]);
+  });
+  return out;
+}
+/* 取不到就返回空表，色号表退回占位色（界面上会说明） */
+function samplePaletteHexes(dataUrl, payload){
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return Promise.resolve({});
+  return loadImageEl(dataUrl).then(function(img){
+    try{ return sampleWithImage(img, payload); }
+    catch(e){ return {}; }
+  })['catch'](function(){ return {}; });
+}
+
+/* =========================================================
+   5. core 真接口：POST 图片 -> 识别 JSON（字段照 core/API.md）
+   地址可配置，默认本机；失败一律明确报出来，不拿假数据顶替。
+   ========================================================= */
+var API_DEFAULT = {
+  mode:'core',                    /* core = 真接口 / mock = 本地示例像素化 */
+  base:'http://127.0.0.1:8765',    /* core/API.md：python3 -B -m core.server 默认监听这里 */
+  path:'/core/recognize',
+  transport:'binary',              /* binary 原图字节（API.md 主路径）/ json dataURL（兼容路径） */
+  timeoutMs:60000
+};
+var API_STAGES = ['读取统计表', '定位网格线', '逐格识别色号'];
+/* 失败时卡在哪一步：0 读取统计表 / 1 定位网格线 / 2 逐格识别色号 */
+var API_FAIL_STEP = {
+  unreachable:0, timeout:0, route:0, badjson:0, request:0, tooLarge:0, media:0,
+  grid:1, server:2, badpayload:2, http:2, unknown:0, mock:0
+};
+
+function apiError(kind, title, detail){
+  var e = new Error(title + (detail ? '：' + detail : ''));
+  e.kind = kind;
+  e.title = title;
+  e.detail = detail || '';
+  e.step = API_FAIL_STEP[kind] === undefined ? 0 : API_FAIL_STEP[kind];
+  return e;
+}
+function apiClassify(err){
+  if (err && err.kind && err.title) return err;
+  var msg = err && err.message ? err.message : String(err || '未知错误');
+  if ((err && err.name === 'AbortError') || /abort/i.test(msg)) return apiError('timeout', '识别超时', msg);
+  if (/Failed to fetch|NetworkError|Load failed|fetch failed|ECONNREFUSED|Network request failed/i.test(msg)){
+    return apiError('unreachable', '连不上识别服务', msg);
+  }
+  return apiError('unknown', '识别失败', msg);
+}
+var API_FAIL_TITLE = {
+  grid:'网格没认出来', request:'请求不合法', tooLarge:'图片太大了', media:'请求格式不对',
+  timeout:'识别超时', route:'接口路径不对', server:'识别服务内部报错',
+  http:'识别请求被拒绝', badjson:'回的不是识别 JSON'
+};
+/* 按 core/API.md 的错误码表归类，前端只负责把它翻成大白话 */
+function apiKindOfFailure(status, code){
+  code = String(code || '');
+  if (status === 422 || code === 'grid_detection_failed' || /grid|网格/i.test(code)) return 'grid';
+  if (status === 408 || code === 'request_timeout') return 'timeout';
+  if (status === 413 || code === 'image_too_large') return 'tooLarge';
+  if (status === 415 || code === 'unsupported_media_type') return 'media';
+  if (status === 404 || status === 405 || code === 'not_found') return 'route';
+  if (status === 400 || code === 'invalid_request' || code === 'invalid_image') return 'request';
+  if (status >= 500) return 'server';
+  return 'http';
+}
+function copyApiDefaults(){
+  var cfg = {};
+  for (var k in API_DEFAULT) cfg[k] = API_DEFAULT[k];
+  return cfg;
+}
+function apiStorage(){
+  try{ return typeof localStorage !== 'undefined' ? localStorage : null; }catch(e){ return null; }
+}
+function apiUrl(cfg){
+  cfg = cfg || API.config;
+  var base = String(cfg.base || '').replace(/\/+$/, '');
+  var p = String(cfg.path || '/recognize');
+  if (p.charAt(0) !== '/') p = '/' + p;
+  return base + p;
+}
+function dataUrlToBlob(dataUrl){
+  var parts = String(dataUrl || '').split(',');
+  var mime = (/data:([^;]+)/.exec(parts[0] || '') || [])[1] || 'image/png';
+  var bin = typeof atob === 'function' ? atob(parts[1] || '') : '';
+  var buf = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return new Blob([buf], {type:mime});
+}
+function apiBuildRequest(opts, cfg){
+  var url = apiUrl(cfg), headers = {}, body;
+  /* core/API.md：正文为原始图片字节（image/* 或 application/octet-stream），
+     也接受 application/json 的 {"image":"data:image/png;base64,…"} */
+  if (cfg.transport === 'json'){
+    body = JSON.stringify({image:opts.dataUrl});
+    headers['Content-Type'] = 'application/json';
+  } else {
+    body = opts.file || dataUrlToBlob(opts.dataUrl);
+    headers['Content-Type'] = (opts.file && opts.file.type) || 'image/png';
+  }
+  /* 已知实际尺寸时可以顺手带上，服务端会校验；不确定就不传，交给它自动检测 */
+  if (opts.expectedColumns && opts.expectedRows){
+    url += (url.indexOf('?') >= 0 ? '&' : '?') +
+      'expected_columns=' + Number(opts.expectedColumns) + '&expected_rows=' + Number(opts.expectedRows);
+  }
+  return {url:url, init:{method:'POST', headers:headers, body:body}};
+}
+/* 回包校验：结构不对就报错，绝不猜 */
+function apiValidatePayload(payload){
+  if (!payload || typeof payload !== 'object') throw apiError('badpayload', '识别结果不是 JSON 对象', '空响应');
+  if (payload.status === 'error' || payload.error){
+    var e = payload.error;
+    throw apiError('server', '识别服务报错',
+      String((e && (e.message || e.code)) || payload.status || '').slice(0, 160));
+  }
+  if (!payload.codes || !payload.codes.length || !payload.codes[0] || !payload.codes[0].length){
+    throw apiError('badpayload', '识别结果缺 codes 矩阵', '字段 codes 为空');
+  }
+  var cols = payload.columns || payload.codes[0].length;
+  var rows = payload.rows || payload.codes.length;
+  if (payload.codes.length !== rows){
+    throw apiError('badpayload', '识别结果行数对不上', 'rows=' + rows + '，codes 有 ' + payload.codes.length + ' 行');
+  }
+  for (var y = 0; y < rows; y++){
+    if (!Array.isArray(payload.codes[y]) || payload.codes[y].length !== cols){
+      throw apiError('badpayload', '识别结果第 ' + (y + 1) + ' 行列数不对', '应为 ' + cols + ' 列');
+    }
+  }
+  payload.rows = rows;
+  payload.columns = cols;
+  return payload;
+}
+
+var API = {
+  config:copyApiDefaults(),
+  defaults:API_DEFAULT,
+  stages:API_STAGES,
+  readConfig:function(){
+    var cfg = copyApiDefaults();
+    try{
+      var store = apiStorage();
+      var raw = store ? store.getItem(API_STORAGE_KEY) : null;
+      if (raw){
+        var saved = JSON.parse(raw);
+        for (var k in API_DEFAULT){
+          if (saved[k] !== undefined && saved[k] !== null && saved[k] !== '') cfg[k] = saved[k];
+        }
+      }
+    }catch(e){}
+    /* 地址栏临时覆盖（联调/自测用，不落盘）：?api=http://127.0.0.1:8791&transport=binary&mode=mock */
+    if (typeof location !== 'undefined' && location.search){
+      var q = {};
+      location.search.replace(/^\?/, '').split('&').forEach(function(kv){
+        var i = kv.indexOf('=');
+        if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1));
+      });
+      if (q.api) cfg.base = q.api;
+      if (q.path) cfg.path = q.path;
+      if (q.transport) cfg.transport = q.transport;
+      if (q.mode) cfg.mode = q.mode === 'mock' ? 'mock' : 'core';
+    }
+    this.config = cfg;
+    return cfg;
+  },
+  setConfig:function(next){
+    var cfg = this.config || copyApiDefaults();
+    for (var k in next){ if (next[k] !== undefined) cfg[k] = next[k]; }
+    this.config = cfg;
+    return cfg;
+  },
+  saveConfig:function(){
+    try{
+      var store = apiStorage();
+      if (store) store.setItem(API_STORAGE_KEY, JSON.stringify(this.config));
+    }catch(e){}
+  },
+  resetConfig:function(){
+    this.config = copyApiDefaults();
+    this.saveConfig();
+    return this.config;
+  },
+  url:function(){ return apiUrl(this.config); },
+  summary:function(){
+    var cfg = this.config;
+    if (cfg.mode === 'mock') return '本地示例（不联网，结果不是真识别）';
+    var mode = cfg.transport === 'json' ? 'JSON dataURL' : '原图字节 POST';
+    return '真接口 · ' + apiUrl(cfg) + ' · ' + mode + ' · 阈值跟服务返回的走';
+  },
+  /* core/API.md 的 GET /health：连没连上、服务默认阈值多少，一次问清 */
+  health:function(cfg){
+    cfg = cfg || this.config;
+    var base = String(cfg.base || '').replace(/\/+$/, '');
+    var started = Date.now();
+    return fetch(base + '/health', {method:'GET'}).then(function(res){
+      return res.text().then(function(text){
+        var data = null;
+        try{ data = JSON.parse(text); }catch(e){}
+        if (!res.ok || !data || data.status !== 'ok'){
+          throw apiError(res.status === 404 ? 'route' : 'server', '健康检查没过',
+            'HTTP ' + res.status + ' · ' + String(text || '').slice(0, 120));
+        }
+        data.ms = Date.now() - started;
+        return data;
+      });
+    })['catch'](function(err){
+      if (err && err.kind) throw err;
+      throw apiClassify(err);
+    });
+  },
+  /* 真发一个 POST，返回 {payload, meta} */
+  recognize:function(opts, cfg){
+    cfg = cfg || this.config;
+    opts = opts || {};
+    if (cfg.mode === 'mock') return Promise.reject(apiError('mock', '当前是本地示例模式', 'mode=mock 不发请求'));
+    var built = apiBuildRequest(opts, cfg);
+    var started = Date.now();
+    var timeoutMs = Number(cfg.timeoutMs) || 60000;
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = null, timedOut = false;
+    var init = built.init;
+    if (ctrl){
+      init.signal = ctrl.signal;
+      timer = setTimeout(function(){ timedOut = true; ctrl.abort(); }, timeoutMs);
+    }
+    var meta = {url:built.url, transport:cfg.transport, started:started};
+    return fetch(built.url, init).then(function(res){
+      return res.text().then(function(text){ return {res:res, text:text}; });
+    }).then(function(got){
+      if (timer) clearTimeout(timer);
+      var res = got.res, text = got.text;
+      meta.status = res.status;
+      meta.ms = Date.now() - started;
+      if (!res.ok){
+        var parsed = null;
+        try{ parsed = JSON.parse(text); }catch(e){}
+        var errObj = parsed && parsed.error ? parsed.error : {};
+        var detail = String(errObj.message || errObj.code || text || '').slice(0, 180);
+        var kind = apiKindOfFailure(res.status, errObj.code);
+        throw apiError(kind, API_FAIL_TITLE[kind] || '识别失败',
+          'HTTP ' + res.status + (detail ? ' · ' + detail : '') + ' · ' + built.url);
+      }
+      var payload;
+      try{ payload = JSON.parse(text); }
+      catch(e){ throw apiError('badjson', '识别结果不是 JSON', String(text || '').slice(0, 160)); }
+      apiValidatePayload(payload);
+      meta.payload = payload;
+      return {payload:payload, meta:meta};
+    })['catch'](function(err){
+      if (timer) clearTimeout(timer);
+      if (timedOut) throw apiError('timeout', '识别超时', '等了 ' + Math.round(timeoutMs / 1000) + ' 秒没回话');
+      throw apiClassify(err);
+    });
+  }
+};
+API.readConfig();
+
+/* =========================================================
+   6. 导出（Node 自测通过 globalThis.DXM 复用同一份纯逻辑）
+   ========================================================= */
+var DXM = {
+  PALETTE:PALETTE, PALETTE_MAP:PALETTE_MAP, TOKENS:TOKENS, ART:ART,
+  COLS:COLS, ROWS:ROWS, TOTAL:TOTAL, PACK:PACK, STORAGE_KEY:STORAGE_KEY,
+  SUSPECT_THRESHOLD:SUSPECT_THRESHOLD, CORE_THRESHOLD:CORE_THRESHOLD,
+  API:API, API_STAGES:API_STAGES, API_DEFAULT:API_DEFAULT,
+  apiError:apiError, apiClassify:apiClassify, apiUrl:apiUrl, apiValidatePayload:apiValidatePayload,
+  apiKindOfFailure:apiKindOfFailure, API_FAIL_TITLE:API_FAIL_TITLE,
+  hash01:hash01, contrast:contrast, relLum:relLum, hexToRgb:hexToRgb, inkOn:inkOn,
+  srgbToLab:srgbToLab, nearestCode:nearestCode, deltaE:deltaE,
+  countCodes:countCodes, artToCodes:artToCodes, buildDemo:buildDemo, buildFromCodes:buildFromCodes,
+  legendRows:legendRows, suspectCells:suspectCells, applyCorrection:applyCorrection,
+  confirmSuspect:confirmSuspect, stockRows:stockRows, stockTotals:stockTotals,
+  restockText:restockText, progress:progress, togglePlaced:togglePlaced,
+  remainingOfColor:remainingOfColor, nextColor:nextColor,
+  serialize:serialize, deserialize:deserialize, codesFromPixels:codesFromPixels, coreToState:coreToState,
+  buildPalette:buildPalette, paletteOf:paletteOf, codeEntry:codeEntry, codeText:codeText,
+  presentCodes:presentCodes, openHints:openHints, samplePaletteHexes:samplePaletteHexes,
+  carryStock:carryStock,
+  fmtClock:fmtClock, money:money
+};
+DXM.selfTest = function(){ return typeof runSelfTest === 'function' ? runSelfTest(true) : []; };
+globalThis.DXM = DXM;
+
+/* =========================================================
+   7. 运行期状态与界面
+   ========================================================= */
+var appState = null;
+var session = {upload:null, showResume:false, savedAt:0, legendTab:'all', suspectLimit:12, sheen:0};
+
+function boot(){
+  var doc = document;
+  var body = doc.body;
+
+  function $(sel, root){ return (root || doc).querySelector(sel); }
+  function $$(sel, root){ return Array.prototype.slice.call((root || doc).querySelectorAll(sel)); }
+  var ESC = {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'};
+  function esc(v){ return String(v).replace(/[&<>"']/g, function(c){ return ESC[c]; }); }
+
+  /* ---------- 存档 ---------- */
+  function loadSaved(){
+    try{
+      var raw = window.localStorage ? window.localStorage.getItem(STORAGE_KEY) : null;
+      return raw ? deserialize(raw) : null;
+    }catch(e){ return null; }
+  }
+  function save(){
+    try{
+      window.localStorage.setItem(STORAGE_KEY, serialize(appState));
+      session.savedAt = Date.now();
+      return true;
+    }catch(e){ return false; }
+  }
+  var saveTimer = null;
+  function saveSoon(){
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function(){ save(); renderSaved(); }, 300);
+  }
+  function renderSaved(){
+    var el = $('#assist-saved');
+    if (!el) return;
+    el.textContent = '上次保存 ' + fmtClock(appState.checkpointTs);
+    var badge = $('#assist-status');
+    if (badge) badge.textContent = '✓ 已保存';
+  }
+
+  /* ---------- 阶段 ---------- */
+  var STAGE_LABEL = {correct:'逐格校正', stock:'算量补货', assist:'辅助拼', done:'收尾'};
+  function stageOf(){
+    if (suspectCells(appState).length) return 'correct';
+    if (stockTotals(appState).shortColors) return 'stock';
+    if (progress(appState).placed < appState.cols * appState.rows) return 'assist';
+    return 'done';
+  }
+
+  /* ---------- 小截图 ---------- */
+  function previewHTML(){
+    var cell = 11, out = [];
+    for (var y = 0; y < appState.rows; y++){
+      for (var x = 0; x < appState.cols; x++){
+        var hex = codeEntry(appState, appState.codes[y][x]).hex || '#FFFFFF';
+        out.push('<span style="display:block;width:' + cell + 'px;height:' + cell + 'px;border-radius:2px;background:' + hex + '"></span>');
+      }
+    }
+    return '<div style="display:grid;grid-template-columns:repeat(' + appState.cols + ',' + cell + 'px);gap:1px;background:#fff">' + out.join('') + '</div>';
+  }
+
+  function stagesHTML(stage){
+    var order = ['correct', 'stock', 'assist', 'done'];
+    var now = order.indexOf(stage);
+    var icon = {done:'✓', now:'▶', next:'○'};
+    var text = {done:'✓ 已完成', now:'▶ 进行中', next:'○ 未开始'};
+    return order.map(function(key, i){
+      var state = i < now ? 'done' : (i === now ? 'now' : 'next');
+      return '<div class="stage" data-state="' + state + '"><span class="stage__icon" aria-hidden="true">' + icon[state] + '</span>' +
+        STAGE_LABEL[key] + '<span class="sr-only">，' + (state === 'done' ? '已完成' : state === 'now' ? '进行中' : '未开始') + '</span></div>';
+    }).join('');
+  }
+
+  /* ---------- 网格 ---------- */
+  function gridHTML(mode){
+    var out = [], cols = appState.cols;
+    var susMap = {}, placedSet = {};
+    if (mode === 'correct'){
+      suspectCells(appState).forEach(function(s){ susMap[s.y*cols + s.x] = true; });
+    }
+    if (mode === 'assist'){
+      (appState.placed || []).forEach(function(i){ placedSet[i] = true; });
+    }
+    for (var y = 0; y < appState.rows; y++){
+      for (var x = 0; x < cols; x++){
+        var i = y*cols + x;
+        var code = appState.codes[y][x];
+        var p = codeEntry(appState, code);
+        var cls = 'cell', extra = '';
+        var label = '第 ' + (x+1) + ' 列第 ' + (y+1) + ' 行，' + codeText(appState, code);
+        if (mode === 'correct' && susMap[i]){
+          cls += ' cell--suspect';
+          extra = '<span class="cell__flag" aria-hidden="true">!</span>';
+          label += '，可疑';
+        }
+        if (mode === 'assist'){
+          if (code !== appState.assistColor) cls += ' cell--dim';
+          else cls += ' cell--cur';
+          if (placedSet[i]){
+            cls += ' cell--placed';
+            extra = '<span class="cell__tick" style="color:' + inkOn(p.hex) + '">✓</span>';
+            label += '，已拼';
+          }
+        }
+        out.push('<button class="' + cls + '" type="button" data-index="' + i + '" data-x="' + x + '" data-y="' + y +
+          '" aria-label="' + label + '"><span class="cell__dot" style="background:' + p.hex + '"></span>' + extra + '</button>');
+      }
+    }
+    return out.join('');
+  }
+
+  /* ---------- 首页 ---------- */
+  function renderHome(){
+    var stage = stageOf(), sus = suspectCells(appState).length, t = stockTotals(appState), p = progress(appState);
+    $('#top-stage').textContent = STAGE_LABEL[stage] + '中';
+    $('#home-stage-chip').textContent = '进行中 · ' + STAGE_LABEL[stage];
+    $('#home-size-chip').textContent = appState.cols + '×' + appState.rows + ' · ' + (appState.cols*appState.rows) + ' 格';
+    $('#home-palette-chip').textContent = presentCodes(appState).length + ' 个色号';
+    $('#home-source').textContent = sourceText();
+    $('#home-title').textContent = appState.name;
+    $('#home-preview').innerHTML = previewHTML();
+    $('#home-stages').innerHTML = stagesHTML(stage);
+    $('#home-stats').innerHTML =
+      '<div class="stat"><span class="stat__v">' + (appState.cols*appState.rows) + '</span><span class="stat__l">总格数</span></div>' +
+      '<div class="stat"><span class="stat__v">' + sus + '</span><span class="stat__l">可疑格待确认</span></div>' +
+      '<div class="stat"><span class="stat__v">' + t.shortColors + '</span><span class="stat__l">缺色</span></div>';
+    $('#btn-resume').textContent = p.placed > 0
+      ? '接着拼 · 上次 ' + p.placed + '/' + p.total + '（' + p.pct + '%）'
+      : '开始拼';
+    $('#api-summary').textContent = API.summary();
+    $('#api-state').textContent = apiStateText();
+    renderUpload();
+  }
+
+  function sourceText(){
+    if (appState.source === 'core') return '真识别 · core 接口';
+    if (appState.source === 'mock') return '本地示例像素化（不是真识别）';
+    return '示例数据（不是识别结果）';
+  }
+  function apiStateText(){
+    if (API.config.mode === 'mock') return '现在是本地示例模式：上传只在本机像素化，不发请求，也不算真识别。点「设置」可以切回真接口。';
+    if (appState.source === 'core' && appState.coreApi) {
+      return '上一次识别：HTTP ' + appState.coreApi.status + ' · ' + appState.coreApi.ms + ' ms · ' + appState.coreApi.url;
+    }
+    return '上传图纸时会真的把图 POST 给本机识别服务。连不上会明确报错，可以重试或改地址。';
+  }
+
+  function renderUpload(){
+    var card = $('#upload-card');
+    var up = session.upload;
+    if (!up){ card.hidden = true; return; }
+    card.hidden = false;
+    $('#upload-thumb').src = up.dataUrl;
+    $('#upload-name').textContent = up.name;
+    var kb = Math.max(1, Math.round(up.size / 1024));
+    $('#upload-meta').textContent = kb + ' KB · ' + (API.config.mode === 'mock'
+      ? '只在本机读，不发请求（本地示例像素化）'
+      : '原图会 POST 给 ' + apiUrl());
+
+    var badge = $('#upload-badge'), steps = $('#upload-steps');
+    var msg = $('#upload-msg'), fix = $('#upload-fix'), acts = $('#upload-fail-actions');
+    var note = $('#upload-note');
+    $('#upload-status').hidden = false;
+    $('#upload-src').textContent = API.config.mode === 'mock' ? '本地示例模式 · 不发请求' : API.summary();
+    fix.hidden = true;
+    acts.hidden = true;
+    note.hidden = true;
+
+    if (up.phase === 'running'){
+      badge.textContent = '识别中 · ' + API_STAGES[up.stage];
+      badge.className = 'status status--warn';
+      steps.hidden = false;
+      steps.innerHTML = uplStepsHTML(up.stage, false, 0);
+      msg.textContent = '正在' + API_STAGES[up.stage] + '…格子多的话要几秒，先别走开。';
+    } else if (up.phase === 'failed'){
+      var info = up.error || apiError('unknown', '识别失败', '');
+      var f = failInfo(info);
+      badge.textContent = f.badge;
+      badge.className = 'status status--err';
+      steps.hidden = false;
+      steps.innerHTML = uplStepsHTML(info.step, true, info.step);
+      msg.textContent = f.msg;
+      fix.hidden = false;
+      $('#upload-fix-title').textContent = f.fixTitle;
+      $('#upload-fix-list').innerHTML = f.fixes.map(function(t){ return '<li>' + t + '</li>'; }).join('');
+      acts.hidden = false;
+    } else if (up.phase === 'done'){
+      var r = up.result || {cols:0, rows:0, cells:0, suspects:0};
+      badge.textContent = '✓ 识别完成';
+      badge.className = 'status status--ok';
+      steps.hidden = false;
+      steps.innerHTML = uplStepsHTML(API_STAGES.length, false, 0);
+      msg.textContent = '识别结果：' + r.cols + '×' + r.rows + ' 格 · ' + r.cells + ' 个格子 · 可疑 ' + r.suspects + ' 格' +
+        ((r.legend === 'available' || r.legend === 'partial') ? ' · 图例读到了' : ' · 没读到图例') +
+        (r.hints ? ' · 整色漏检 ' + r.hints + ' 色' : '') +
+        (r.ms ? ' · 用时 ' + r.ms + ' ms' : '');
+      note.hidden = false;
+      note.textContent = up.mock
+        ? '本地示例像素化完成（不是真识别）：' + r.cols + '×' + r.rows + ' 格，可疑 ' + r.suspects + ' 格。'
+        : '真识别完成：结果已经渲染到校正页——三列图例校验、可疑格置顶、整色漏检补格提示都在那边。';
+    } else {
+      badge.textContent = '等待识别';
+      badge.className = 'status status--warn';
+      steps.hidden = true;
+      msg.textContent = '';
+    }
+    var btn = $('#btn-use-upload');
+    btn.textContent = up.phase === 'done' ? '去看校正页' : '等识别完成';
+    btn.disabled = up.phase !== 'done';
+  }
+
+  function uplStepsHTML(step, failed, failStep){
+    return API_STAGES.map(function(t, i){
+      var state = failed
+        ? (i < failStep ? 'done' : (i === failStep ? 'fail' : ''))
+        : (i < step ? 'done' : (i === step ? 'now' : ''));
+      var icon = state === 'done' ? '✓' : state === 'fail' ? '✕' : state === 'now' ? '▶' : '○';
+      return '<div class="upl__step" data-state="' + state + '"><span aria-hidden="true">' + icon + '</span>' + t + '</div>';
+    }).join('');
+  }
+
+  /* 失败怎么说话：一句话说清卡在哪 + 下一步干什么 */
+  function failInfo(info){
+    var url = apiUrl();
+    switch (info.kind){
+      case 'unreachable':
+        return {badge:'✕ 连不上服务',
+          msg:'识别服务没连上（' + (info.detail || url) + '）。服务没起，或者地址、端口不对。',
+          fixTitle:'怎么连上',
+          fixes:['在项目根目录起 core 服务：python3 -B -m core.server（默认 127.0.0.1:8765）',
+                 '页面也开了端口时，起服务要加 --allow-origin http://127.0.0.1:你的端口，否则浏览器会拦',
+                 '本机默认地址 ' + url + '，端口不一样就点「改服务地址」',
+                 '点「测一下连接」可以马上确认服务在不在']};
+      case 'timeout':
+        return {badge:'✕ 识别超时', msg:info.detail || '服务一直没回话。', fixTitle:'怎么办',
+          fixes:['大图算得久，换小一点的图再试','超时时间在「接口设置」里能调，默认 60 秒','确认服务没卡死，重启一下再试']};
+      case 'route':
+        return {badge:'✕ 接口路径不对', msg:info.detail || ('路径 ' + API.config.path + ' 上没有识别接口'), fixTitle:'对一下路径',
+          fixes:['接口路径要和 core 服务里的一致，默认 /recognize','服务地址结尾别多写斜杠','改完点「重新识别」']};
+      case 'grid':
+        return {badge:'✕ 网格没认出来', msg:'网格没认出来，请重拍或换图。', fixTitle:'按这几点重拍或换图',
+          fixes:['正对着拍，别歪太多、别反光','整张图纸都在画面里，四周的网格线别被裁掉',
+                 '光线均匀，格子里的色块清楚不糊','用原图或清楚的扫描件，别用压缩过的截图']};
+      case 'request':
+        return {badge:'✕ 请求不合法', msg:'服务说这个请求不对：' + (info.detail || 'HTTP 400') + '。', fixTitle:'对一下请求',
+          fixes:['正文要是图片字节，Content-Type 用 image/png 或 image/jpeg','JSON 模式要传 {"image":"data:image/png;base64,…"}','换一张没问题的图再试']};
+      case 'tooLarge':
+        return {badge:'✕ 图片太大了', msg:'服务不收这么大的图：' + (info.detail || 'HTTP 413') + '。', fixTitle:'压一下再传',
+          fixes:['单张上限 16 MiB、1600 万像素','先缩到长边 2000 像素以内再传','手机直出的原图可以先裁掉白边']};
+      case 'media':
+        return {badge:'✕ 请求格式不对', msg:'服务不认这个 Content-Type：' + (info.detail || 'HTTP 415') + '。', fixTitle:'换个请求格式',
+          fixes:['接口设置里换「原图字节 POST」或「JSON dataURL」','原图模式必须是 image/* 或 application/octet-stream','别用 multipart 表单，这个服务不收']};
+      case 'server':
+        return {badge:'✕ 服务内部报错', msg:info.detail || '服务返回 5xx。', fixTitle:'看服务那边',
+          fixes:['看一眼 core 服务的控制台日志','确认依赖（Pillow / numpy / Tesseract）都装齐','重启服务后再点「重新识别」']};
+      case 'badjson':
+        return {badge:'✕ 回来的格式不对', msg:'服务返回的不是识别 JSON（可能是报错页或代理页）。', fixTitle:'对一下返回',
+          fixes:['成功时要直接返回 core/API.md 里的识别 JSON','确认请求打到了识别接口，不是别的页面']};
+      case 'badpayload':
+        return {badge:'✕ 结果缺字段', msg:info.detail || '识别 JSON 字段不全。', fixTitle:'对一下字段',
+          fixes:['字段照 core/API.md：codes / rows / columns 必须有','confidence 可以省，没有 codes 就没法用','把服务实际输出贴出来对一下']};
+      default:
+        return {badge:'✕ 识别失败', msg:info.detail || info.title || '未知错误', fixTitle:'怎么办',
+          fixes:['点「重新识别」再试一次','还不行就改服务地址，或先切回示例数据']};
+    }
+  }
+
+  /* ---------- 校正页 ---------- */
+  function legendRowsForTab(){
+    var rows = legendRows(appState);
+    if (session.legendTab === 'diff') return rows.filter(function(r){ return r.diff !== 0 && r.diff !== null; });
+    if (session.legendTab === 'suspect'){
+      var codes = {};
+      suspectCells(appState).forEach(function(s){ codes[s.code] = true; });
+      return rows.filter(function(r){ return codes[r.code]; });
+    }
+    return rows;
+  }
+
+  function renderCorrect(){
+    var sus = suspectCells(appState);
+    var all = legendRows(appState);
+    var diffs = all.filter(function(r){ return r.diff !== 0 && r.diff !== null; });
+    var susCodes = {};
+    sus.forEach(function(s){ susCodes[s.code] = true; });
+
+    $('#correct-status').textContent = sus.length ? '⚠ 可疑 ' + sus.length + ' 格' : '✓ 没有可疑格';
+    $('#correct-status').className = 'status ' + (sus.length ? 'status--suspect' : 'status--ok');
+    var th = typeof appState.threshold === 'number' ? appState.threshold : SUSPECT_THRESHOLD;
+    $('#correct-source').textContent = '数据来源：' + sourceText() + ' · 可疑阈值 ' + th.toFixed(2) +
+      '（与 core 一致）' + (appState.paletteApprox ? ' · 有色号颜色是按原图取的近似值' : '');
+    $('#tab-n-all').textContent = all.length;
+    $('#tab-n-diff').textContent = diffs.length;
+    $('#tab-n-sus').textContent = Object.keys(susCodes).length;
+    $$('.legend__tabs .tab-sm').forEach(function(t){
+      t.setAttribute('aria-selected', String(t.dataset.tab === session.legendTab));
+    });
+
+    var rows = legendRowsForTab();
+    $('#legend-body').innerHTML = rows.length ? rows.map(function(r){
+      var diffText = r.diff === null ? '—' : (r.diff === 0 ? '0' : (r.diff > 0 ? '+' + r.diff : String(r.diff)));
+      var chip = r.diff === null ? '<span class="status status--warn">· 无图例</span>'
+        : (r.diff === 0 ? '<span class="status status--ok">✓ 一致</span>' : '<span class="status status--err">⚠ 差异</span>');
+      return '<tr data-diff="' + (r.diff !== 0 && r.diff !== null) + '">' +
+        '<td><span class="swatch-inline" style="background:' + r.hex + '"></span>' + r.label + '</td>' +
+        '<td>' + r.recog + '</td>' +
+        '<td>' + (r.legend === null ? '—' : r.legend) + '</td>' +
+        '<td data-sign="' + r.sign + '">' + diffText + '</td>' +
+        '<td>' + chip + '</td>' +
+        '</tr>';
+    }).join('') : '<tr><td colspan="5" style="text-align:left;padding:12px">这个筛选下没有色号，换个页签看看。</td></tr>';
+    var statusText = {available:'图例读到了', partial:'图例部分冲突', not_found:'没找到图例', unavailable:'图例识别不可用'};
+    var legendHint = '差值 = 识别 − 图例，改一格立刻重算。';
+    if (appState.legendStatus && appState.legendStatus !== 'available'){
+      legendHint = (statusText[appState.legendStatus] || '图例不全') + '，缺读数的色号显示「—」，这时只看置信度也能改。';
+    }
+    $('#legend-hint').textContent = legendHint;
+
+    var shown = sus.slice(0, session.suspectLimit);
+    $('#suspect-title').textContent = '可疑格 · ' + sus.length +
+      (appState.suspiciousTotal && appState.suspiciousTotal > sus.length ? ' / 共 ' + appState.suspiciousTotal : '');
+    $('#suspect-badge').textContent = sus.length ? '⚠ 待确认 ' + sus.length : '✓ 全确认完';
+    $('#suspect-badge').className = 'status ' + (sus.length ? 'status--err' : 'status--ok');
+    $('#suspect-list').innerHTML = shown.map(function(s){
+      var got = codeEntry(appState, s.code);
+      var wantCode = appState.legendCodes[s.y][s.x];
+      var want = codeEntry(appState, wantCode);
+      return '<div class="suspect__item" data-x="' + s.x + '" data-y="' + s.y + '">' +
+        '<span class="suspect__pos">(' + (s.x+1) + ',' + (s.y+1) + ')</span>' +
+        '<span class="suspect__mid">' +
+          '<span class="swatch-inline" style="background:' + got.hex + '"></span>' + codeText(appState, s.code) +
+          '<span aria-hidden="true">→</span>' +
+          '<span class="swatch-inline" style="background:' + want.hex + '"></span>图例 ' + codeText(appState, wantCode) +
+          '<span class="conf">置信度 ' + Math.round(s.conf*100) + '%</span>' +
+        '</span>' +
+        '<span class="suspect__ops">' +
+          '<button class="btn--sm" type="button" data-act="confirm">确认</button>' +
+          '<button class="btn--sm btn--cta" type="button" data-act="change">改色</button>' +
+        '</span>' +
+      '</div>';
+    }).join('') || '<p class="hint">没有可疑格了，可以直接开拼。</p>';
+    if (sus.length > session.suspectLimit){
+      $('#suspect-list').insertAdjacentHTML('beforeend', session.suspectLimit < 20
+        ? '<button class="btn--sm btn--wide" type="button" data-act="more">展开其余 ' + (sus.length - session.suspectLimit) + ' 格</button>'
+        : '<p class="hint">先确认上面这 ' + session.suspectLimit + ' 格，剩下的 ' + (sus.length - session.suspectLimit) + ' 格改完再看。</p>');
+    }
+
+    var grid = $('#correct-grid');
+    grid.style.setProperty('--cols', appState.cols);
+    grid.innerHTML = gridHTML('correct');
+    renderHints();
+  }
+
+  /* ---------- 整色漏检 · 补格提示 ---------- */
+  function renderHints(){
+    var card = $('#hints-card');
+    if (!card) return;
+    var list = openHints(appState);
+    if (!list.length){ card.hidden = true; return; }
+    card.hidden = false;
+    $('#hints-badge').textContent = '⚠ ' + list.length + ' 色待补';
+    $('#hints-list').innerHTML = list.map(function(h){
+      var e = codeEntry(appState, h.code);
+      var cells = (h.cells || []).slice(0, 4).map(function(c){
+        var basis = c.basis === 'blank' ? '空格' : (c.basis === 'color_similarity' ? '相近色' : '待看');
+        return '<button class="btn--sm" type="button" data-hint-code="' + h.code + '" data-x="' + c.x + '" data-y="' + c.y + '">' +
+          '(' + (c.x+1) + ',' + (c.y+1) + ') ' + basis + '</button>';
+      }).join('');
+      var nowCode = (h.cells && h.cells[0]) ? appState.codes[h.cells[0].y][h.cells[0].x] : '';
+      return '<div class="hints__item">' +
+        '<div class="hints__line">' +
+          '<span class="swatch-inline" style="background:' + e.hex + '"></span>' +
+          codeText(appState, h.code) +
+          '<span class="conf">少 ' + h.missing + ' 颗</span>' +
+        '</div>' +
+        '<p class="page-sub">图例上有这个色，网格里没认够。这些格现在是「' + codeText(appState, nowCode) +
+          '」，点一个位置直接去改色。</p>' +
+        '<div class="hints__cells">' + cells + '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  /* ---------- 辅助拼 ---------- */
+  function renderAssist(){
+    var p = progress(appState);
+    var cur = codeEntry(appState, appState.assistColor);
+    var left = remainingOfColor(appState, appState.assistColor);
+    var resume = $('#resume-bar');
+    resume.hidden = !session.showResume || p.placed === 0;
+    $('#resume-count').textContent = p.placed + '/' + p.total;
+    $('#resume-time').textContent = fmtClock(appState.checkpointTs);
+
+    $('#assist-code').textContent = codeText(appState, appState.assistColor);
+    $('#assist-swatch').style.background = cur.hex;
+    $('#assist-left').textContent = '这一色还剩 ' + left + ' 颗';
+    $('#assist-count').textContent = p.placed + '/' + p.total;
+    $('#assist-pct').textContent = p.pct + '%';
+    $('#assist-bar').style.width = p.pct + '%';
+    $('#assist-saved').textContent = '上次保存 ' + fmtClock(appState.checkpointTs);
+    $('#btn-exit').textContent = '保存并退出';
+
+    var present = presentCodes(appState).map(function(code){ return codeEntry(appState, code); });
+    $('#assist-dots').innerHTML = present.map(function(x){
+      return '<button class="dot-btn" type="button" data-color="' + x.code + '" aria-pressed="' + (x.code === appState.assistColor) + '">' +
+        '<span class="swatch-inline" style="background:' + x.hex + '"></span>' + codeText(appState, x.code) + '</button>';
+    }).join('');
+
+    var grid = $('#assist-grid');
+    grid.style.setProperty('--cols', appState.cols);
+    grid.innerHTML = gridHTML('assist');
+  }
+
+  /* ---------- 库存页 ---------- */
+  function renderStock(){
+    var t = stockTotals(appState);
+    var stale = appState.invVersion !== appState.dataVersion;
+    var rows = t.rows;
+
+    $('#stock-dv').textContent = appState.dataVersion;
+    $('#stock-time').textContent = fmtClock(appState.updatedAt);
+    var sync = $('#stock-sync');
+    sync.textContent = stale ? '⚠ 待重算' : '✓ 已同步';
+    sync.className = 'status ' + (stale ? 'status--warn' : 'status--ok');
+
+    var alert = $('#stock-alert');
+    alert.textContent = t.shortColors ? '⚠ ' + t.shortColors + ' 色缺货' : '✓ 都够用';
+    alert.className = 'status ' + (t.shortColors ? 'status--err' : 'status--ok');
+
+    var line = $('#stock-alert-line');
+    if (t.shortColors){
+      var worst = rows.slice().sort(function(a, b){ return b.gap - a.gap; })[0];
+      line.className = 'alert-line';
+      line.textContent = '⚠ ' + t.shortColors + ' 个颜色不够，先补再拼。最急的是 ' + worst.label + '，缺 ' + worst.gap + ' 颗。';
+    } else {
+      line.className = 'alert-line alert-line--ok';
+      line.textContent = '✓ 豆子都够，直接开拼。';
+    }
+
+    $('#stock-kpis').innerHTML =
+      '<div class="kpi"><span class="kpi__v">' + t.need + '</span><span class="kpi__l">校正后需求（颗）</span></div>' +
+      '<div class="kpi"><span class="kpi__v">' + t.stock + '</span><span class="kpi__l">现有库存（颗）</span></div>' +
+      '<div class="kpi' + (t.gap > 0 ? ' kpi--warn' : '') + '"><span class="kpi__v">' + t.gap + '</span><span class="kpi__l">缺口（颗）</span></div>' +
+      '<div class="kpi"><span class="kpi__v">' + t.packs + '</span><span class="kpi__l">建议补 ' + t.packs + ' 包 · ' + money(t.amount) + '</span></div>';
+
+    $('#stock-body').innerHTML = rows.map(function(r){
+      var op = r.gap > 0
+        ? '<button class="btn--sm btn--cta" type="button" data-act="buy" data-code="' + r.code + '">补 ' + r.packs + ' 包</button>'
+        : '<span class="status status--ok">✓ 够用</span>';
+      return '<tr data-gap="' + (r.gap > 0) + '" data-stale="' + stale + '">' +
+        '<td><span class="swatch-inline" style="background:' + r.hex + '"></span>' + r.code + '</td>' +
+        '<td>' + (r.name || '—') + '</td>' +
+        '<td>' + r.need + '</td>' +
+        '<td>' + r.stock + '</td>' +
+        '<td>' + r.gap + '</td>' +
+        '<td>' + (r.gap > 0 ? r.restock + ' 颗' : '—') + '</td>' +
+        '<td class="money">' + (r.gap > 0 ? money(r.amount) : '—') + '</td>' +
+        '<td>' + op + '</td>' +
+        '</tr>';
+    }).join('');
+
+    var zeroStock = t.need > 0 && t.stock === 0;
+    $('#stock-hint').textContent = '按 ' + PACK.label + '（' + money(PACK.price) + '）取整补货；金额均为人民币。拼完自动扣库存。' +
+      (zeroStock ? ' 这个项目的色号还没录库存，先按 0 算，点一次「补 N 包」就记下来了。' : '');
+  }
+
+  function renderAll(){
+    renderHome();
+    renderCorrect();
+    renderAssist();
+    renderStock();
+    renderSaved();
+  }
+
+  /* ---------- 路由 ---------- */
+  var SCREENS = ['home', 'correct', 'assist', 'stock'];
+  function routeName(hash){
+    var m = /#\/([a-z]+)/.exec(hash || '');
+    return m && SCREENS.indexOf(m[1]) >= 0 ? m[1] : null;
+  }
+  function showScreen(name){
+    if (SCREENS.indexOf(name) < 0) name = 'home';
+    SCREENS.forEach(function(key){
+      var sec = $('#screen-' + key);
+      if (sec) sec.hidden = key !== name;
+    });
+    body.dataset.screen = name;
+    $$('.tab[data-nav]').forEach(function(t){
+      if (t.dataset.nav === name) t.setAttribute('aria-current', 'page');
+      else t.removeAttribute('aria-current');
+    });
+    if (name === 'assist') session.showResume = progress(appState).placed > 0;
+    renderAll();
+    try{ window.scrollTo({top:0, left:0, behavior:'auto'}); }catch(e){ window.scrollTo(0, 0); }
+  }
+  function go(name){
+    var target = '#/' + name;
+    if (location.hash === target){ showScreen(name); return; }
+    location.hash = target;
+  }
+
+  /* ---------- 提示 / 抽屉 ---------- */
+  var toastTimer = null;
+  function toast(msg){
+    var el = $('#toast');
+    el.textContent = msg;
+    el.dataset.show = 'true';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.dataset.show = 'false'; }, 2400);
+  }
+  var lastFocus = null;
+  function openSheet(title, html, onMount){
+    lastFocus = doc.activeElement;
+    $('#sheet-title').textContent = title;
+    $('#sheet-body').innerHTML = html;
+    $('#sheet-mask').hidden = false;
+    body.style.overflow = 'hidden';
+    if (onMount) onMount($('#sheet-body'));
+    setTimeout(function(){ $('#sheet-close').focus(); }, 0);
+  }
+  function closeSheet(){
+    $('#sheet-mask').hidden = true;
+    body.style.overflow = '';
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+
+  /* ---------- 选色号 ---------- */
+  function openPicker(x, y, prefer){
+    var current = appState.codes[y][x];
+    var want = appState.legendCodes[y][x];
+    var cands = (appState.candidates && appState.candidates[y + ',' + x]) || [];
+    var codes = {};
+    paletteOf(appState).forEach(function(p){ codes[p.code] = true; });
+    if (want !== undefined) codes[want] = true;
+    cands.forEach(function(c){ codes[c] = true; });
+    if (prefer !== undefined) codes[prefer] = true;
+    var items = Object.keys(codes).sort().map(function(code){
+      var p = codeEntry(appState, code);
+      var hints = [];
+      if (cands.indexOf(p.code) >= 0) hints.push('候选 ' + (cands.indexOf(p.code) + 1));
+      if (p.code === want) hints.push('图例这里是这个色');
+      if (p.code === prefer) hints.push('补格提示建议这里');
+      return '<button class="picker__item" type="button" data-code="' + p.code + '" aria-pressed="' + (p.code === current) + '">' +
+        '<span class="swatch-inline" style="background:' + p.hex + '"></span>' +
+        '<span>' + codeText(appState, p.code) + '<small>' + (hints.length ? hints.join(' · ') : '没有更多线索，凭眼睛挑') + '</small></span>' +
+        '</button>';
+    }).join('');
+    openSheet('第 ' + (x+1) + ' 列 · 第 ' + (y+1) + ' 行 选色号',
+      '<p class="hint">现在识别成 ' + codeText(appState, current) + '。点最像实物豆的那个色号，差值和库存会立刻跟着变。</p>' +
+      '<div class="picker">' + items + '</div>' +
+      '<p class="sheet__note">改完记得回来看一眼图例校验，差值应该更接近 0。</p>',
+      function(root){
+        $$('.picker__item', root).forEach(function(btn){
+          btn.addEventListener('click', function(){
+            applyCorrection(appState, x, y, btn.dataset.code);
+            save();
+            closeSheet();
+            renderAll();
+            toast('已改成 ' + btn.dataset.code + ' · 差值已更新');
+          });
+        });
+      });
+  }
+
+  /* ---------- 我的作品 / AI 占位 ---------- */
+  function openWorks(){
+    var p = progress(appState);
+    var items = [
+      {name:appState.name, meta:'进行中 · ' + p.placed + '/' + p.total + ' · ' + appState.cols + '×' + appState.rows, open:'current'},
+      {name:'樱桃小包', meta:'已完成 · 2026-12-03 · 32×28 · 用豆 896 颗', open:''},
+      {name:'星星发夹', meta:'已完成 · 2026-11-28 · 16×16 · 用豆 256 颗', open:''}
+    ];
+    openSheet('我的作品',
+      items.map(function(it, i){
+        return '<button class="work-item" type="button" data-open="' + it.open + '">' +
+          '<span class="work-thumb" aria-hidden="true" style="background:linear-gradient(160deg,#FFE3EA,#FFD9C2)"></span>' +
+          '<span><b>' + esc(it.name) + '</b><small>' + esc(it.meta) + '</small></span>' +
+          '</button>';
+      }).join('') +
+      '<p class="sheet__note">MVP 只带一个能跑通的项目：' + esc(appState.name) + '。其余是演示条目。</p>',
+      function(root){
+        $$('.work-item', root).forEach(function(btn){
+          btn.addEventListener('click', function(){
+            if (btn.dataset.open === 'current'){ closeSheet(); go('home'); }
+            else toast('演示作品，图纸文件还没接进来');
+          });
+        });
+      });
+  }
+  function openAI(){
+    openSheet('AI 生成图纸（占位）',
+      '<p class="hint">一句话描述想拼的图案，比如「抱着草莓的小企鹅，16×16」。内测占位，先走导入图纸。</p>' +
+      '<textarea class="copylist" id="ai-input" placeholder="抱着草莓的小企鹅，16×16，颜色少一点"></textarea>' +
+      '<div class="btn-row"><button class="btn btn--cta btn--wide" id="ai-go" type="button">生成（内测占位）</button></div>',
+      function(root){
+        $('#ai-go', root).addEventListener('click', function(){
+          toast('AI 生成还在内测，先用导入图纸');
+        });
+      });
+  }
+
+  /* ---------- 复制补货清单 ---------- */
+  function copyRestock(){
+    var text = restockText(appState, fmtClock(Date.now()));
+    function ok(){ toast('补货清单已复制，去群里发吧'); }
+    function fallback(){
+      openSheet('复制补货清单',
+        '<p class="hint">已经全选，按 Ctrl / ⌘ + C 复制。</p>' +
+        '<textarea class="copylist" id="copy-area" readonly>' + esc(text) + '</textarea>' +
+        '<div class="btn-row"><button class="btn btn--wide" id="copy-retry" type="button">再试一次复制</button></div>',
+        function(root){
+          var area = $('#copy-area', root);
+          area.focus(); area.select();
+          $('#copy-retry', root).addEventListener('click', function(){
+            area.select();
+            try{ doc.execCommand('copy'); toast('补货清单已复制'); }catch(e){ toast('请手动按 Ctrl+C'); }
+          });
+          try{ doc.execCommand('copy'); }catch(e){}
+        });
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(ok, fallback);
+    } else fallback();
+  }
+
+  /* ---------- 上传图纸：默认真接口 POST，可选本地示例 ---------- */
+  var uploadTimer = null;
+  function stopUploadTimer(){ if (uploadTimer){ clearInterval(uploadTimer); uploadTimer = null; } }
+
+  function onFile(ev){
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    if (!/^image\//.test(file.type)){ toast('选一张图片（jpg / png 都行）'); return; }
+    var reader = new FileReader();
+    reader.onload = function(){
+      stopUploadTimer();
+      session.upload = {
+        file:file, dataUrl:reader.result, name:file.name, size:file.size,
+        phase:'idle', stage:0, error:null, result:null, mock:false, startedAt:0
+      };
+      renderUpload();
+      startRecognize();
+    };
+    reader.onerror = function(){ toast('本地读取失败，换一张图'); };
+    reader.readAsDataURL(file);
+  }
+
+  function startRecognize(){
+    var up = session.upload;
+    if (!up) return;
+    stopUploadTimer();
+    var mock = API.config.mode === 'mock';
+    up.phase = 'running';
+    up.stage = 0;
+    up.error = null;
+    up.result = null;
+    up.mock = mock;
+    up.startedAt = Date.now();
+    up.apiUrl = apiUrl();
+    renderUpload();
+    if (mock){ runMockRecognize(up); return; }
+    /* 阶段文案：请求是一次性的 HTTP，但阶段按顺序给用户看，别只转圈 */
+    uploadTimer = setInterval(function(){
+      if (!session.upload || session.upload.phase !== 'running'){ stopUploadTimer(); return; }
+      if (session.upload.stage < API_STAGES.length - 1){
+        session.upload.stage++;
+        renderUpload();
+      }
+    }, 700);
+    API.recognize({
+      file:up.file, dataUrl:up.dataUrl, name:up.name,
+      columns:appState.cols, rows:appState.rows
+    }).then(function(got){
+      stopUploadTimer();
+      return finishRecognize(got.payload, got.meta);
+    })['catch'](function(err){
+      stopUploadTimer();
+      if (!session.upload) return;
+      var info = apiClassify(err);
+      session.upload.phase = 'failed';
+      session.upload.error = info;
+      session.upload.stage = info.step;
+      renderUpload();
+      toast(info.kind === 'grid' ? '网格没认出来，请重拍或换图' : (info.title + '，可以重试或切回示例数据'));
+    });
+  }
+
+  /* 真接口回来：先按 core 的网格从原图取每个色号的色值，再建项目、直接进校正页 */
+  function finishRecognize(payload, meta){
+    var up = session.upload;
+    return samplePaletteHexes(up.dataUrl, payload).then(function(hexMap){
+      if (!session.upload) return null;
+      var name = up.name.replace(/\.[a-zA-Z0-9]+$/, '') || '导入的图纸';
+      appState = coreToState(payload, name, Date.now(), {
+        hexMap:hexMap,
+        stock:carryStock(appState, payload.codes),
+        api:meta
+      });
+      save();
+      up.phase = 'done';
+      up.result = {
+        cols:payload.columns, rows:payload.rows, cells:payload.columns * payload.rows,
+        suspects:suspectCells(appState).length, legend:appState.legendStatus,
+        hints:openHints(appState).length, ms:meta && meta.ms, status:meta && meta.status
+      };
+      session.legendTab = 'all';
+      session.suspectLimit = 12;
+      renderAll();
+      go('correct');
+      toast('识别完成：' + payload.columns + '×' + payload.rows + ' 格，可疑 ' + up.result.suspects + ' 格');
+      return appState;
+    });
+  }
+
+  /* 本地示例：同一张图在本机像素化，界面上明说这不是真识别 */
+  function runMockRecognize(up){
+    var img = new Image();
+    img.onload = function(){
+      if (!session.upload) return;
+      try{
+        var cols = Math.max(2, appState.cols), rows = Math.max(2, appState.rows);
+        var canvas = doc.createElement('canvas');
+        canvas.width = cols; canvas.height = rows;
+        var ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, cols, rows);
+        var data = ctx.getImageData(0, 0, cols, rows);
+        var got = codesFromPixels(data.data, cols, rows, cols, rows);
+        var name = up.name.replace(/\.[a-zA-Z0-9]+$/, '') || '导入的图纸';
+        var prev = appState;
+        appState = buildFromCodes(name, got.codes, got.conf, Date.now(), {
+          source:'mock',
+          sourceLabel:'本地示例像素化（不是真识别）',
+          stock:carryStock(prev, got.codes)
+        });
+        save();
+        up.phase = 'done';
+        up.mock = true;
+        up.result = {
+          cols:cols, rows:rows, cells:cols * rows,
+          suspects:suspectCells(appState).length, legend:appState.legendStatus,
+          hints:openHints(appState).length, ms:Date.now() - up.startedAt
+        };
+        renderAll();
+        go('correct');
+        toast('本地示例像素化完成（不是真识别），结果在校正页');
+      }catch(err){
+        up.phase = 'failed';
+        up.error = apiError('unknown', '这张图读不出来', '换一张图试试');
+        renderUpload();
+      }
+    };
+    img.onerror = function(){
+      if (!session.upload) return;
+      session.upload.phase = 'failed';
+      session.upload.error = apiError('unknown', '这张图读不出来', '换一张图试试');
+      renderUpload();
+    };
+    img.src = up.dataUrl;
+  }
+
+  /* ---------- 接口设置 ---------- */
+  function openApiSettings(){
+    var cfg = API.config;
+    var modeBtns = ['core', 'mock'].map(function(m){
+      return '<button class="btn--sm" type="button" data-mode="' + m + '" aria-pressed="' + (cfg.mode === m) + '">' +
+        (m === 'core' ? '真接口' : '本地示例') + '</button>';
+    }).join('');
+    var transportBtns = [['binary', '原图字节 POST'], ['json', 'JSON dataURL']].map(function(t){
+      return '<button class="btn--sm" type="button" data-transport="' + t[0] + '" aria-pressed="' + (cfg.transport === t[0]) + '">' +
+        t[1] + '</button>';
+    }).join('');
+    openSheet('接口设置',
+      '<p class="hint">默认连本机 core 服务。改完点保存，之后上传图纸就走这个地址。</p>' +
+      '<div class="field"><label>识别方式</label><div class="seg" id="cfg-mode">' + modeBtns + '</div></div>' +
+      '<div class="field"><label for="cfg-base">服务地址</label>' +
+        '<input id="cfg-base" type="text" inputmode="url" value="' + esc(cfg.base) + '" placeholder="http://127.0.0.1:8000"></div>' +
+      '<div class="field"><label for="cfg-path">接口路径</label>' +
+        '<input id="cfg-path" type="text" value="' + esc(cfg.path) + '" placeholder="/recognize"></div>' +
+      '<div class="field"><label>请求格式</label><div class="seg" id="cfg-transport">' + transportBtns + '</div></div>' +
+      '<div class="field"><label for="cfg-timeout">超时（毫秒）</label>' +
+        '<input id="cfg-timeout" type="number" min="1000" step="1000" value="' + Number(cfg.timeoutMs) + '"></div>' +
+      '<p class="page-sub" id="cfg-preview"></p>' +
+      '<div class="btn-row"><button class="btn" id="cfg-test" type="button">测一下连接（GET /health）</button></div>' +
+      '<p class="page-sub" id="cfg-health">点上面那个按钮，问一下服务在不在、默认阈值多少。</p>' +
+      '<div class="btn-row">' +
+        '<button class="btn btn--cta" id="cfg-save" type="button">保存</button>' +
+        '<button class="btn" id="cfg-reset" type="button">恢复默认</button>' +
+      '</div>' +
+      '<p class="sheet__note">阈值不在这儿调：跟着 core/API.md 的默认 ' + CORE_THRESHOLD.toFixed(2) + ' 走，前端只存一套。</p>',
+      function(root){
+        var draft = {mode:cfg.mode, transport:cfg.transport};
+        function preview(){
+          $('#cfg-preview', root).textContent = '会 POST 到 ' + apiUrl({
+            base:$('#cfg-base', root).value.trim(),
+            path:$('#cfg-path', root).value.trim()
+          });
+        }
+        $$('#cfg-mode .btn--sm', root).forEach(function(b){
+          b.addEventListener('click', function(){
+            draft.mode = b.dataset.mode;
+            $$('#cfg-mode .btn--sm', root).forEach(function(x){ x.setAttribute('aria-pressed', String(x === b)); });
+          });
+        });
+        $$('#cfg-transport .btn--sm', root).forEach(function(b){
+          b.addEventListener('click', function(){
+            draft.transport = b.dataset.transport;
+            $$('#cfg-transport .btn--sm', root).forEach(function(x){ x.setAttribute('aria-pressed', String(x === b)); });
+          });
+        });
+        ['#cfg-base', '#cfg-path'].forEach(function(sel){
+          $(sel, root).addEventListener('input', preview);
+        });
+        preview();
+        $('#cfg-test', root).addEventListener('click', function(){
+          var out = $('#cfg-health', root);
+          var base = $('#cfg-base', root).value.trim() || API_DEFAULT.base;
+          out.textContent = '正在问 ' + base.replace(/\/+$/, '') + '/health …';
+          API.health({base:base}).then(function(h){
+            out.textContent = '✓ 连上了：HTTP 200 · ' + h.ms + ' ms · 服务默认阈值 ' +
+              Number(h.confidence_threshold).toFixed(2) + ' · 复核清单上限 ' + h.review_limit;
+          }, function(err){
+            var info = apiClassify(err);
+            out.textContent = '✕ ' + info.title + (info.detail ? '：' + info.detail : '');
+          });
+        });
+        $('#cfg-save', root).addEventListener('click', function(){
+          API.setConfig({
+            mode:draft.mode,
+            transport:draft.transport,
+            base:$('#cfg-base', root).value.trim() || API_DEFAULT.base,
+            path:$('#cfg-path', root).value.trim() || API_DEFAULT.path,
+            timeoutMs:Math.max(1000, Number($('#cfg-timeout', root).value) || API_DEFAULT.timeoutMs)
+          });
+          API.saveConfig();
+          closeSheet();
+          renderAll();
+          toast('接口设置存好了：' + API.summary());
+        });
+        $('#cfg-reset', root).addEventListener('click', function(){
+          API.resetConfig();
+          closeSheet();
+          renderAll();
+          toast('接口设置回到默认：' + API.summary());
+        });
+      });
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  $$('.tab[data-nav]').forEach(function(t){
+    t.addEventListener('click', function(){ go(t.dataset.nav); });
+  });
+
+  $('#btn-resume').addEventListener('click', function(){ go('assist'); });
+  $('#btn-quick-correct').addEventListener('click', function(){ go('correct'); });
+  $('#btn-quick-assist').addEventListener('click', function(){ go('assist'); });
+  $('#btn-quick-stock').addEventListener('click', function(){ go('stock'); });
+  $('#btn-quick-works').addEventListener('click', openWorks);
+  $('#btn-works-shortcut').addEventListener('click', openWorks);
+  $('#btn-ai').addEventListener('click', openAI);
+  $('#file-input').addEventListener('change', onFile);
+
+  $('#btn-use-upload').addEventListener('click', function(){
+    if (!session.upload || session.upload.phase !== 'done'){ toast('等识别完成再进来'); return; }
+    go('correct');
+  });
+  $('#btn-retry').addEventListener('click', function(){
+    if (!session.upload){ toast('先选一张图'); return; }
+    startRecognize();
+  });
+  $('#btn-use-demo').addEventListener('click', function(){
+    appState = buildDemo(Date.now());
+    session.upload = null;
+    save(); renderAll();
+    go('home');
+    toast('已切回草莓示例数据（这是示例，不是识别结果）');
+  });
+  $('#btn-restore-demo').addEventListener('click', function(){
+    appState = buildDemo(Date.now());
+    session.upload = null;
+    save(); renderAll();
+    toast('已换回草莓示例图纸');
+  });
+  $('#btn-api-settings').addEventListener('click', openApiSettings);
+  $('#btn-api-settings-fail').addEventListener('click', openApiSettings);
+
+  /* 校正页 */
+  $$('.legend__tabs .tab-sm').forEach(function(t){
+    t.addEventListener('click', function(){
+      session.legendTab = t.dataset.tab;
+      renderCorrect();
+    });
+  });
+  $('#correct-grid').addEventListener('click', function(ev){
+    var cell = ev.target.closest('.cell');
+    if (!cell) return;
+    openPicker(Number(cell.dataset.x), Number(cell.dataset.y));
+  });
+  $('#suspect-list').addEventListener('click', function(ev){
+    var btn = ev.target.closest('button');
+    if (!btn) return;
+    var item = ev.target.closest('.suspect__item');
+    if (btn.dataset.act === 'more'){
+      session.suspectLimit = 20; renderCorrect(); return;
+    }
+    if (!item) return;
+    var x = Number(item.dataset.x), y = Number(item.dataset.y);
+    if (btn.dataset.act === 'confirm'){
+      confirmSuspect(appState, x, y);
+      save(); renderAll();
+      toast('这格按识别结果定了，可疑标记清掉了');
+    } else if (btn.dataset.act === 'change'){
+      openPicker(x, y);
+    }
+  });
+  $('#btn-suspect-next').addEventListener('click', function(){
+    var sus = suspectCells(appState);
+    if (!sus.length){ toast('没有可疑格了'); return; }
+    session.legendTab = 'suspect';
+    renderCorrect();
+    var cell = $('#correct-grid .cell--suspect');
+    if (cell){
+      cell.scrollIntoView({block:'center', inline:'center'});
+      cell.focus();
+    }
+    toast('已经跳到最可疑的那一格');
+  });
+  $('#hints-list').addEventListener('click', function(ev){
+    var btn = ev.target.closest('button[data-hint-code]');
+    if (!btn) return;
+    openPicker(Number(btn.dataset.x), Number(btn.dataset.y), btn.dataset.hintCode);
+  });
+  $$('#correct-zoom .btn--sm').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var size = btn.dataset.zoom;
+      $('#correct-grid').style.setProperty('--cell', size + 'px');
+      $$('#correct-zoom .btn--sm').forEach(function(b){ b.setAttribute('aria-pressed', String(b === btn)); });
+      $('#correct-zoom-hint').textContent = '单格 ' + size + 'px · 可横向滑动';
+    });
+  });
+  $('#btn-to-assist').addEventListener('click', function(){ go('assist'); });
+  $('#btn-to-stock').addEventListener('click', function(){ go('stock'); });
+
+  /* 辅助拼 */
+  $('#assist-grid').addEventListener('click', function(ev){
+    var cell = ev.target.closest('.cell');
+    if (!cell) return;
+    var res = togglePlaced(appState, Number(cell.dataset.index));
+    if (!res.ok){
+      toast('这一格是 ' + res.code + '，先切到 ' + res.code + ' 再拼');
+      return;
+    }
+    saveSoon();
+    renderAssist();
+    $('#assist-status').textContent = '保存中…';
+  });
+  $('#assist-dots').addEventListener('click', function(ev){
+    var btn = ev.target.closest('.dot-btn');
+    if (!btn) return;
+    appState.assistColor = btn.dataset.color;
+    save(); renderAll();
+    toast('切到 ' + btn.dataset.color + '，这一色高亮出来了');
+  });
+  $('#btn-next-color').addEventListener('click', function(){
+    appState.assistColor = nextColor(appState);
+    save(); renderAll();
+    toast('切到 ' + appState.assistColor);
+  });
+  $('#btn-exit').addEventListener('click', function(){
+    save();
+    toast('进度已存到本机，随时接着拼');
+    go('home');
+  });
+  $('#btn-continue').addEventListener('click', function(){
+    session.showResume = false;
+    renderAssist();
+    var cell = $('#assist-grid .cell--cur');
+    if (cell) cell.scrollIntoView({block:'center', inline:'center'});
+    toast('接着上次的进度来');
+  });
+  $('#btn-restart').addEventListener('click', function(){
+    appState.placed = [];
+    appState.checkpointTs = Date.now();
+    session.showResume = false;
+    save(); renderAll();
+    toast('已从头开始');
+  });
+
+  /* 库存 */
+  $('#btn-copy').addEventListener('click', copyRestock);
+  $('#btn-recalc').addEventListener('click', function(){
+    appState.invVersion = appState.dataVersion;
+    save(); renderStock();
+    toast('按最新图纸重算好了');
+  });
+  $('#stock-body').addEventListener('click', function(ev){
+    var btn = ev.target.closest('button[data-act="buy"]');
+    if (!btn) return;
+    var code = btn.dataset.code;
+    var row = stockRows(appState).filter(function(r){ return r.code === code; })[0];
+    if (!row) return;
+    appState.stock[code] = (appState.stock[code] || 0) + row.restock;
+    save(); renderAll();
+    toast('补了 ' + row.restock + ' 颗 ' + code + '，花 ' + money(row.amount));
+  });
+
+  /* 抽屉 */
+  $('#sheet-close').addEventListener('click', closeSheet);
+  $('#sheet-mask').addEventListener('click', function(ev){
+    if (ev.target === $('#sheet-mask')) closeSheet();
+  });
+  doc.addEventListener('keydown', function(ev){
+    if (ev.key === 'Escape' && !$('#sheet-mask').hidden){ closeSheet(); }
+  });
+
+  /* 存档时机 */
+  doc.addEventListener('visibilitychange', function(){
+    if (doc.visibilityState === 'hidden'){ save(); }
+    $$('.blob').forEach(function(el){
+      el.style.animationPlayState = doc.visibilityState === 'hidden' ? 'paused' : 'running';
+    });
+  });
+  window.addEventListener('pagehide', save);
+  window.addEventListener('hashchange', function(){
+    var name = routeName(location.hash);
+    showScreen(name || 'home');
+  });
+
+  /* 光斑 8s 后淡出停止 */
+  if (body.dataset.screen === 'home'){
+    setTimeout(function(){
+      var layer = $('#blob-layer');
+      if (layer) layer.dataset.blob = 'fading';
+    }, 8000);
+  }
+
+  /* 自测钩子（浏览器内） */
+  DXM.__route = showScreen;
+  DXM.__render = renderAll;
+  DXM.__state = function(){ return appState; };
+  DXM.__reset = function(){ appState = buildDemo(Date.now()); session.upload = null; save(); renderAll(); };
+  /* 自测钩子：状态/来源/上传进度，以及「把一份 core JSON 当识别结果灌进来」（不发请求，真机测试用） */
+  DXM.__source = function(detail){
+    return {
+      source:appState.source,
+      label:sourceText(),
+      threshold:appState.threshold,
+      api:appState.coreApi || null,
+      hints:openHints(appState).length,
+      suspects:suspectCells(appState).length,
+      total:appState.suspiciousTotal || null
+    };
+  };
+  DXM.__upload = function(){ return session.upload ? {phase:session.upload.phase, stage:session.upload.stage, error:session.upload.error || null, result:session.upload.result || null} : null; };
+  DXM.__applyCore = function(payload, name){
+    appState = coreToState(payload, name || '样例图纸', Date.now(), {stock:{}});
+    session.legendTab = 'all';
+    session.suspectLimit = 12;
+    save(); renderAll(); go('correct');
+    return {rows:appState.rows, cols:appState.cols, hints:openHints(appState).length};
+  };
+
+  /* 启动 */
+  appState = loadSaved() || buildDemo(Date.now());
+  save();
+  var initial = routeName(location.hash) || 'home';
+  try{ history.replaceState(null, '', '#/' + initial); }catch(e){}
+  showScreen(initial);
+  if (/[?&]selftest=1/.test(location.search)) showSelfTest();
+}
+
+/* =========================================================
+   8. 自测（逻辑 + 浏览器内 DOM）
+   ========================================================= */
+function runSelfTest(){
+  var out = [];
+  function ck(name, pass, detail){
+    out.push({name:name, pass:!!pass, detail: detail === undefined || detail === null ? '' : String(detail)});
+  }
+  var NOW = 1700000000000;
+
+  /* --- 图纸与数据 --- */
+  var demo = buildDemo(NOW);
+  ck('草莓图纸 24×20 = 480 格',
+    demo.rows === ROWS && demo.cols === COLS && demo.codes.length === ROWS && demo.codes[0].length === COLS && TOTAL === 480,
+    demo.cols + '×' + demo.rows + '，' + TOTAL + ' 格');
+  ck('每格色号都在色板里',
+    demo.codes.every(function(row){ return row.every(function(c){ return !!PALETTE_MAP[c]; }); }),
+    Object.keys(countCodes(demo.codes)).join(' / '));
+  ck('识别与图例的颗数合计都等于 480',
+    Object.keys(countCodes(demo.codes)).reduce(function(n, k){ return n + countCodes(demo.codes)[k]; }, 0) === 480 &&
+    Object.keys(demo.legendCounts).reduce(function(n, k){ return n + demo.legendCounts[k]; }, 0) === 480,
+    '识别 480 / 图例 480');
+
+  /* --- 可疑格 --- */
+  var sus = suspectCells(demo);
+  ck('初始可疑格 = 12', sus.length === 12, sus.length);
+
+  function diffAbs(s){
+    return legendRows(s).reduce(function(n, r){ return n + Math.abs(r.diff); }, 0);
+  }
+  var d0 = diffAbs(demo);
+  var first = sus[0];
+  applyCorrection(demo, first.x, first.y, demo.legendCodes[first.y][first.x]);
+  var d1 = diffAbs(demo);
+  ck('改一格后差值实时更新（总差值 −2）', d0 - d1 === 2, d0 + ' → ' + d1);
+  ck('改一格后图纸版本递增', /-c\d+$/.test(demo.dataVersion) && demo.dataVersion !== SEED_VERSION, demo.dataVersion);
+
+  var fixed = buildDemo(NOW);
+  suspectCells(fixed).forEach(function(c){
+    applyCorrection(fixed, c.x, c.y, fixed.legendCodes[c.y][c.x]);
+  });
+  ck('全改完图例差值归零', legendRows(fixed).every(function(r){ return r.diff === 0; }),
+    legendRows(fixed).map(function(r){ return r.code + ':' + r.diff; }).join(' '));
+  ck('全改完可疑格清空', suspectCells(fixed).length === 0, suspectCells(fixed).length);
+
+  /* --- 库存与清单 --- */
+  var t = stockTotals(fixed);
+  ck('缺色预警 = 3 色', t.shortColors === 3, t.shortColors + ' 色，缺口 ' + t.gap + ' 颗');
+  ck('补货按 100 颗/包向上取整',
+    stockRows(fixed).every(function(r){ return r.gap === 0 || r.restock === Math.ceil(r.gap / PACK.size) * PACK.size; }),
+    stockRows(fixed).filter(function(r){ return r.gap > 0; }).map(function(r){ return r.code + ' 缺' + r.gap + '→' + r.restock; }).join('，'));
+  ck('补货金额 = 包数 × ¥9.90',
+    Math.abs(t.amount - t.packs * PACK.price) < 1e-9, t.packs + ' 包 = ' + money(t.amount));
+  var text = restockText(fixed, '12:04');
+  ck('补货清单含人民币金额与项目名',
+    /¥\d+\.\d{2}/.test(text) && text.indexOf(fixed.name) >= 0 && text.indexOf('补货清单') >= 0,
+    text.split('\n').length + ' 行');
+
+  /* --- 对比度（正文 ≥4.5，非文字 ≥3） --- */
+  var pairs = [
+    ['正文 ink-1 / 奶油底', TOKENS.ink1, TOKENS.bgCream, 4.5],
+    ['正文 ink-1 / 玻璃最坏合成底', TOKENS.ink1, TOKENS.glassWorst, 4.5],
+    ['次要 ink-2 / 奶油底', TOKENS.ink2, TOKENS.bgCream, 4.5],
+    ['次要 ink-2 / 实色面', TOKENS.ink2, TOKENS.surfaceSolid, 4.5],
+    ['辅助 ink-3 / 奶油底', TOKENS.ink3, TOKENS.bgCream, 4.5],
+    ['奶油按钮文字 / 按钮深色端', TOKENS.ink1, TOKENS.creamBtn2, 4.5],
+    ['主按钮白字 / 草莓红', '#FFFFFF', TOKENS.strawberry, 4.5],
+    ['粉面文字 / 粉底', TOKENS.pinkInk, TOKENS.pinkSurface, 4.5],
+    ['一致状态 / 绿底', TOKENS.ok, TOKENS.okBg, 4.5],
+    ['提示状态 / 琥珀底', TOKENS.warn, TOKENS.warnBg, 4.5],
+    ['差异状态 / 红底', TOKENS.err, TOKENS.errBg, 4.5],
+    ['进度条轨道 / 实色面（非文字）', '#8A7A70', TOKENS.surfaceSolid, 3],
+    ['标红描边 / 白（非文字）', TOKENS.err, '#FFFFFF', 3]
+  ];
+  pairs.forEach(function(p){
+    var c = contrast(p[1], p[2]);
+    ck('对比度 ' + p[0] + ' ≥ ' + p[3], c >= p[3], c.toFixed(2) + ':1');
+  });
+
+  /* --- 存档往返 --- */
+  var roundTrip = deserialize(serialize(fixed));
+  ck('存档往返不丢字段',
+    !!roundTrip && roundTrip.codes.length === fixed.codes.length && roundTrip.dataVersion === fixed.dataVersion &&
+    JSON.stringify(roundTrip.placed) === JSON.stringify(fixed.placed),
+    roundTrip ? roundTrip.dataVersion : 'null');
+  ck('坏存档被拒绝', deserialize('{"codes":[]}') === null, '返回 null');
+
+  /* --- 上传像素化（核心占位） --- */
+  var W = 8, H = 8, px = new Uint8Array(W * H * 4);
+  for (var y = 0; y < H; y++){
+    for (var x = 0; x < W; x++){
+      var i = (y * W + x) * 4, left = x < W / 2;
+      px[i] = left ? 200 : 63; px[i+1] = left ? 16 : 125; px[i+2] = left ? 46 : 78; px[i+3] = 255;
+    }
+  }
+  var pix = codesFromPixels(px, W, H, 24, 20);
+  ck('本地像素化输出 24×20',
+    pix.codes.length === 20 && pix.codes[0].length === 24, pix.codes.length + '×' + pix.codes[0].length);
+  ck('像素化色号在色板内且置信度 0~1',
+    pix.codes.every(function(row){ return row.every(function(c){ return !!PALETTE_MAP[c]; }); }) &&
+    pix.conf.every(function(row){ return row.every(function(c){ return c >= 0 && c <= 1; }); }),
+    Object.keys(countCodes(pix.codes)).join(' / '));
+
+  /* --- 辅助拼 --- */
+  var prog = progress(fixed);
+  ck('初始进度 128/480',
+    prog.placed === 128 && prog.total === 480 && prog.pct === 27, prog.placed + '/' + prog.total + ' ' + prog.pct + '%');
+  function findIndexByColor(st, same, unplaced){
+    for (var yy = 0; yy < st.rows; yy++){
+      for (var xx = 0; xx < st.cols; xx++){
+        var i = yy * st.cols + xx;
+        var hit = st.codes[yy][xx] === st.assistColor;
+        if (hit === same && (!unplaced || st.placed.indexOf(i) < 0)) return i;
+      }
+    }
+    return -1;
+  }
+  var idx = findIndexByColor(fixed, true, true);
+  var r1 = idx >= 0 ? togglePlaced(fixed, idx) : {ok:false};
+  ck('点当前色的格子能拼上', r1.ok === true && r1.placed === true, JSON.stringify(r1));
+  ck('再点一次能取消', idx >= 0 && togglePlaced(fixed, idx).placed === false, '取消成功');
+  var other = findIndexByColor(fixed, false);
+  var guarded = other >= 0 ? togglePlaced(fixed, other) : {ok:false, reason:'没有别的颜色'};
+  ck('非当前色的格子会被挡下', guarded.ok === false, guarded.reason || '');
+
+  /* --- 阈值口径：跟 core 走，前端不另设一套 --- */
+  var defCfg = copyApiDefaults();
+  ck('可疑阈值只有一个默认值 0.70（core/API.md）',
+    CORE_THRESHOLD === 0.70 && SUSPECT_THRESHOLD === CORE_THRESHOLD, CORE_THRESHOLD.toFixed(2));
+  ck('默认识别方式是真接口、地址是本机',
+    defCfg.mode === 'core' && /^http:\/\/127\.0\.0\.1:/.test(defCfg.base) && defCfg.path === '/core/recognize',
+    defCfg.base + defCfg.path);
+  ck('识别中阶段文案是三步（读取统计表 / 定位网格线 / 逐格识别色号）',
+    API_STAGES.length === 3 && API_STAGES[0] === '读取统计表' && API_STAGES[2] === '逐格识别色号',
+    API_STAGES.join(' → '));
+
+  /* --- 失败分类：说清楚卡在哪 --- */
+  var failNoNet = apiClassify(new TypeError('Failed to fetch'));
+  ck('连不上服务能单独认出来（卡在第一步）', failNoNet.kind === 'unreachable' && failNoNet.step === 0, failNoNet.kind);
+  var failGrid = apiClassify(apiError('grid', '网格没认出来', ''));
+  ck('网格没检出卡在第二步（定位网格线）', failGrid.kind === 'grid' && failGrid.step === 1, 'step ' + failGrid.step);
+  ck('回包缺 codes 会直接报错、不猜',
+    (function(){ try{ apiValidatePayload({rows:2, columns:2}); return false; }catch(e){ return e.kind === 'badpayload'; } })(),
+    'badpayload');
+
+  /* --- core 成功响应样例（core/API.md 原样字段）--- */
+  var apiSample = {
+    palette:'示例自定义色卡', rows:2, columns:3,
+    codes:[['S02','BLANK','S08'], ['S02','S08','S07']],
+    counts:{S02:2, S07:1, S08:2},
+    confidence:[[0.99,0.60,0.97], [0.99,0.96,0.84]],
+    x_lines:[12,32,52,72], y_lines:[10,30,50],
+    image_to_grid:[[1,0,0],[0,1,0],[0,0,1]],
+    blank_code:'BLANK',
+    color_stats:[
+      {code:'S02', recognized:2, legend:2, delta:0},
+      {code:'S07', recognized:1, legend:1, delta:0},
+      {code:'S08', recognized:2, legend:null, delta:null},
+      {code:'S13', recognized:0, legend:1, delta:-1}
+    ],
+    legend:{status:'available', counts:{S02:2, S07:1, S13:1}, inconsistent_codes:['S13']},
+    low_confidence:[{row:1, column:2, code:'BLANK', confidence:0.60}],
+    suspicious_cells:[{row:1, column:2, code:'BLANK', confidence:0.60,
+      candidate_codes:['BLANK','S01','S16'], reasons:['legend_mismatch']}],
+    missing_color_hints:[{code:'S13', missing_count:1, candidate_cells:[{row:1, column:2, basis:'blank'}]}]
+  };
+  var sampleState = coreToState(apiSample, 'API.md 样例', NOW);
+  ck('core 样例 JSON 能直接建项目',
+    sampleState.rows === 2 && sampleState.cols === 3 && sampleState.source === 'core',
+    sampleState.rows + '×' + sampleState.cols + ' · ' + sampleState.dataVersion);
+  ck('数据来源标成「真识别」', /真识别/.test(sampleState.sourceLabel), sampleState.sourceLabel);
+  ck('色号表连图例里多出来的色号也覆盖到',
+    !!sampleState.paletteMap.S13 && sampleState.palette.length >= 4,
+    sampleState.palette.map(function(p){ return p.code; }).join(' / '));
+  ck('阈值跟着 core 走（state.threshold = 0.70）', sampleState.threshold === CORE_THRESHOLD, String(sampleState.threshold));
+  var thOverride = coreToState({
+    rows:1, columns:1, codes:[['S02']], confidence:[[0.5]],
+    confidence_threshold:0.55, suspicious_total:9
+  }, '阈值以服务为准', NOW);
+  ck('服务回 confidence_threshold 时以服务为准',
+    thOverride.threshold === 0.55 && thOverride.suspiciousTotal === 9, thOverride.threshold + ' / 共 ' + thOverride.suspiciousTotal);
+  var srows = legendRows(sampleState), byCode = {};
+  srows.forEach(function(r){ byCode[r.code] = r; });
+  ck('图例三列：识别 / 图例 / 差值都算对',
+    byCode.S02.recog === 2 && byCode.S02.legend === 2 && byCode.S02.diff === 0 &&
+    byCode.S13.recog === 0 && byCode.S13.legend === 1 && byCode.S13.diff === -1,
+    'S02 ' + byCode.S02.recog + '/' + byCode.S02.legend + '/' + byCode.S02.diff +
+    '，S13 ' + byCode.S13.recog + '/' + byCode.S13.legend + '/' + byCode.S13.diff);
+  ck('空格色号不进颗数统计', !byCode[sampleState.blankCode], sampleState.blankCode + ' 已排除');
+  var sampleSus = suspectCells(sampleState);
+  ck('可疑格 1 基坐标转成 0 基',
+    sampleSus.length === 1 && sampleSus[0].x === 1 && sampleSus[0].y === 0,
+    JSON.stringify(sampleSus.map(function(c){ return [c.x, c.y, c.conf]; })));
+  ck('候选色号进了选色抽屉',
+    JSON.stringify(sampleState.candidates['0,1']) === JSON.stringify(['BLANK','S01','S16']),
+    JSON.stringify(sampleState.candidates['0,1']));
+  var sampleHints = openHints(sampleState);
+  ck('整色漏检补格提示出来了',
+    sampleHints.length === 1 && sampleHints[0].code === 'S13' && sampleHints[0].missing === 1,
+    JSON.stringify(sampleHints.map(function(h){ return [h.code, h.missing, h.cells.length]; })));
+  ck('补格提示坐标也是 0 基',
+    !!sampleHints[0] && sampleHints[0].cells.length === 1 && sampleHints[0].cells[0].x === 1 && sampleHints[0].cells[0].y === 0,
+    JSON.stringify(sampleHints[0] ? sampleHints[0].cells : []));
+  if (sampleHints.length){
+    applyCorrection(sampleState, sampleHints[0].cells[0].x, sampleHints[0].cells[0].y, 'S13');
+    ck('补上那一格后补格提示消失', openHints(sampleState).length === 0, openHints(sampleState).length);
+  }
+  ck('换图能带走同色号的库存',
+    JSON.stringify(carryStock({stock:{S02:40}}, [['S02','S13']])) === JSON.stringify({S02:40}),
+    JSON.stringify(carryStock({stock:{S02:40}}, [['S02','S13']])));
+
+  /* --- 浏览器内 DOM 检查 --- */
+  var hasDom = typeof document !== 'undefined' && !!document.getElementById && !!document.body;
+  if (hasDom && DXM.__route){
+    var refs = [];
+    Array.prototype.forEach.call(document.querySelectorAll('[src],[href]'), function(el){
+      var v = el.getAttribute('src') || el.getAttribute('href') || '';
+      if (/^(https?:)?\/\//i.test(v)) refs.push(v);
+    });
+    var styleText = Array.prototype.map.call(document.querySelectorAll('style'), function(s){ return s.textContent; }).join('\n');
+    ck('无外部引用（DOM + CSS）',
+      refs.length === 0 && !/https?:\/\//i.test(styleText) && styleText.indexOf('@' + 'import') < 0,
+      refs.length ? refs.join(' ') : '0 处');
+
+    var names = ['home', 'correct', 'assist', 'stock'];
+    var routeOk = true, routeDetail = [];
+    names.forEach(function(name){
+      DXM.__route(name);
+      var sec = document.getElementById('screen-' + name);
+      var ok = !!sec && !sec.hidden && document.body.dataset.screen === name;
+      if (!ok) routeDetail.push(name);
+      routeOk = routeOk && ok;
+    });
+    ck('四屏都能打开（路由）', routeOk, routeOk ? 'home / correct / assist / stock' : '打不开：' + routeDetail.join(','));
+    DXM.__route('home');
+
+    var touchBad = [];
+    names.forEach(function(name){
+      DXM.__route(name);
+      Array.prototype.forEach.call(document.querySelectorAll('button, label.btn, input, [role="button"]'), function(el){
+        if (el.hidden || el.offsetParent === null || el.classList.contains('sr-only')) return;
+        var r = el.getBoundingClientRect();
+        if (r.width < 43.5 || r.height < 43.5){
+          touchBad.push(name + ':' + (el.id || el.className || el.tagName) + ' ' + Math.round(r.width) + '×' + Math.round(r.height));
+        }
+      });
+    });
+    ck('四屏可点元素命中盒 ≥ 44×44', touchBad.length === 0, touchBad.slice(0, 6).join('; ') || '全部通过');
+    DXM.__route('home');
+
+    var cs = getComputedStyle(document.documentElement);
+    function tok(name){ return cs.getPropertyValue(name).trim().toUpperCase(); }
+    ck('CSS 令牌与 JS 常量一致',
+      tok('--ink-1') === TOKENS.ink1 && tok('--bg-cream') === TOKENS.bgCream &&
+      tok('--err') === TOKENS.err && tok('--strawberry') === TOKENS.strawberry,
+      tok('--ink-1') + ' / ' + tok('--bg-cream'));
+    ck('触区令牌 --tap ≥ 44px', parseFloat(cs.getPropertyValue('--tap')) >= 44, cs.getPropertyValue('--tap'));
+    ck('存档已写入 localStorage',
+      !!window.localStorage.getItem(STORAGE_KEY), STORAGE_KEY);
+
+    var st = DXM.__state();
+    var legendCount = legendRows(st).length;
+    DXM.__route('correct');
+    ck('校正页图例行数与数据一致',
+      document.querySelectorAll('#legend-body tr').length === legendCount,
+      document.querySelectorAll('#legend-body tr').length + ' 行 / 应为 ' + legendCount);
+    DXM.__route('home');
+  }
+  return out;
+}
+
+function showSelfTest(){
+  var results = runSelfTest();
+  var fail = results.filter(function(r){ return !r.pass; }).length;
+  if (typeof console !== 'undefined'){
+    results.forEach(function(r){
+      if (r.pass) console.log('✓ ' + r.name + '  ' + r.detail);
+      else console.warn('✗ ' + r.name + '  ' + r.detail);
+    });
+    console.log('豆小满自测：' + results.length + ' 项，失败 ' + fail + ' 项');
+  }
+  if (typeof document === 'undefined') return results;
+  var mask = document.getElementById('sheet-mask');
+  var title = document.getElementById('sheet-title');
+  var box = document.getElementById('sheet-body');
+  if (!mask || !box) return results;
+  title.textContent = '自测 · ' + (fail ? fail + ' 项没过' : '全部通过');
+  box.innerHTML = '<p class="hint">共 ' + results.length + ' 项，失败 ' + fail + ' 项。地址栏加 <b>?selftest=1</b> 可随时重跑。</p>' +
+    results.map(function(r){
+      return '<div class="suspect__item" style="border-style:solid;border-color:' +
+        (r.pass ? TOKENS.ok : TOKENS.err) + ';background:' + (r.pass ? TOKENS.okBg : TOKENS.errBg) + '">' +
+        '<span class="suspect__pos">' + (r.pass ? '✓' : '✗') + '</span>' +
+        '<span class="suspect__mid">' + r.name + (r.detail ? '　' + r.detail : '') + '</span><span></span></div>';
+    }).join('');
+  mask.hidden = false;
+  document.body.style.overflow = 'hidden';
+  return results;
+}
+
+/* =========================================================
+   9. 启动
+   ========================================================= */
+if (typeof document !== 'undefined' && typeof document.getElementById === 'function' && document.body){
+  boot();
+}
+})();
+</script>
+</body>
+</html>
