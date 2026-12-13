@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <title>豆小满 · 保证拼得完，不翻车</title>
-<meta name="description" content="豆小满：拼豆图纸校正、算量补货与辅助拼的本地原型。">
+<meta name="description" content="豆小满：拼豆图纸校正、形象图转图纸、算量补货与辅助拼的本地原型。">
 <style>
 /* ============ 设计令牌（对比度实测见 README） ============ */
 :root{
@@ -181,6 +181,22 @@ body:not([data-screen="home"]) .blob-layer{display:none}
 .upload__name{font:700 15px/1.35 var(--font);word-break:break-all}
 .upload__meta{font:600 12px/1.5 var(--font);color:var(--ink-2);margin-top:4px}
 .upload__note{font:500 13px/1.5 var(--font);color:var(--ok);margin-top:10px}
+
+/* ============ 形象图转图纸：首页入口 + 选项 + 状态（沿用奶油玻璃面，不新开色） ============ */
+.convert-entry{flex-wrap:wrap;gap:4px 10px;margin-top:10px}
+.convert-entry small{font:700 12px/1.3 var(--font);color:var(--ink-2)}
+.convert{margin-top:14px}
+.convert__head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px}
+.convert__title{font:800 18px/1.35 var(--font)}
+.convert__opts{margin:10px 0 2px}
+.convert__opts .field{margin:8px 0 10px}
+.convert__opts .field>span{display:block;font:700 13px/1.4 var(--font);color:var(--ink-2);margin-bottom:4px}
+.convert__opts .hint{margin-top:4px}
+#convert-thumb[hidden]{display:none}
+.convert__done{margin-top:10px;padding:10px 12px;border-radius:var(--radius-m);
+  border:1.5px solid var(--ok);background:var(--ok-bg)}
+.convert__done b{display:block;font:800 14px/1.45 var(--font);color:var(--ok);margin-bottom:2px}
+.convert__done .hint{color:var(--ink-1)}
 
 .stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:14px}
 .stage{min-height:52px;padding:6px 4px;border-radius:12px;background:#fff;border:1px solid var(--glass-border);
@@ -535,6 +551,9 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
           <label class="btn" for="batch-input" id="btn-batch-label">批量导入</label>
           <button class="btn" id="btn-ai" type="button">AI 生成（占位）</button>
         </div>
+        <button class="btn btn--wide convert-entry" id="btn-convert-entry" type="button">
+          <span aria-hidden="true">🖼️</span>形象图转图纸<small>照片 / 玩偶 / 插画 → 拼豆图纸</small>
+        </button>
       </div>
       <input id="file-input" class="sr-only" type="file" accept="image/*" aria-label="选择本地图纸图片">
     </div>
@@ -575,12 +594,101 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
       </div>
     </div>
 
+    <!-- 形象图转图纸：选图 / 选尺寸与色数 / 调 core POST /core/convert / 结果进校对页 -->
+    <div class="card-solid convert" id="convert-card" hidden aria-labelledby="convert-title">
+      <div class="convert__head">
+        <div>
+          <h2 class="convert__title" id="convert-title">形象图转图纸</h2>
+          <p class="page-sub">照片、玩偶、插画直接转：自动抠图 → 限色 → 输出 MARD 色号矩阵、颗数和图例。</p>
+        </div>
+        <span class="status status--warn" id="convert-badge">等待选图</span>
+      </div>
+      <div class="upload__row" style="margin-top:10px">
+        <img class="upload__thumb" id="convert-thumb" alt="形象图预览" hidden>
+        <div>
+          <div class="upload__name" id="convert-name">还没选图</div>
+          <div class="upload__meta" id="convert-meta">选一张主体清楚的照片；透明底或纯色底抠得最干净</div>
+        </div>
+      </div>
+      <div class="convert__opts">
+        <div class="field">
+          <span id="convert-size-label">尺寸（方板边长）</span>
+          <div class="seg" id="convert-size" role="group" aria-labelledby="convert-size-label">
+            <button class="btn--sm" type="button" data-size="52" aria-pressed="true">52 × 52</button>
+            <button class="btn--sm" type="button" data-size="78" aria-pressed="false">78 × 78</button>
+            <button class="btn--sm" type="button" data-size="104" aria-pressed="false">104 × 104</button>
+          </div>
+          <p class="hint" id="convert-size-hint">52 格约 14 cm；78 格约 20 cm；104 格约 27 cm（按 2.6 mm 豆估）。</p>
+        </div>
+        <div class="field">
+          <span id="convert-colors-label">色数上限</span>
+          <div class="seg" id="convert-colors" role="group" aria-labelledby="convert-colors-label">
+            <button class="btn--sm" type="button" data-colors="8" aria-pressed="false">8 色</button>
+            <button class="btn--sm" type="button" data-colors="12" aria-pressed="false">12 色</button>
+            <button class="btn--sm" type="button" data-colors="16" aria-pressed="false">16 色</button>
+            <button class="btn--sm" type="button" data-colors="24" aria-pressed="false">24 色</button>
+            <button class="btn--sm" type="button" data-colors="32" aria-pressed="true">32 色</button>
+          </div>
+          <p class="hint" id="convert-colors-hint">不手选就按尺寸跟 core 分档：52 格 24 色、78 格 32 色、104 格 32 色（16 色是小图档，手选就行）。</p>
+        </div>
+        <div class="field">
+          <span id="convert-bg-label">背景</span>
+          <div class="seg" id="convert-background" role="group" aria-labelledby="convert-bg-label">
+            <button class="btn--sm" type="button" data-background="auto" aria-pressed="true">自动抠图</button>
+            <button class="btn--sm" type="button" data-background="keep" aria-pressed="false">保留背景</button>
+          </div>
+        </div>
+        <div class="field">
+          <span id="convert-outline-label">描边</span>
+          <div class="seg" id="convert-outline" role="group" aria-labelledby="convert-outline-label">
+            <button class="btn--sm" type="button" data-outline="0" aria-pressed="true">不描边</button>
+            <button class="btn--sm" type="button" data-outline="1" aria-pressed="false">黑豆描边（H7）</button>
+          </div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <label class="btn" for="convert-input" id="convert-pick">选择形象图</label>
+        <button class="btn btn--cta" id="btn-convert-start" type="button" disabled>开始转换</button>
+        <button class="btn btn--ghost" id="btn-convert-close" type="button">收起</button>
+      </div>
+      <div class="upl" id="convert-status" hidden>
+        <div class="upl__head">
+          <span class="status status--warn">转换接口</span>
+          <span class="upl__src" id="convert-src"></span>
+        </div>
+        <div class="upl__steps" id="convert-steps" hidden></div>
+        <div class="upl__bar" id="convert-bar" role="progressbar" aria-label="转换阶段进度"
+             aria-valuemin="1" aria-valuemax="3" aria-valuenow="1" data-stage="0" data-hold="true"><i></i></div>
+        <p class="upl__elapsed" id="convert-elapsed">等选图</p>
+        <p class="upl__msg" id="convert-msg"></p>
+        <div class="upl__fix" id="convert-fix" hidden>
+          <b id="convert-fix-title">怎么办</b>
+          <ul id="convert-fix-list"></ul>
+        </div>
+        <div class="btn-row" id="convert-fail-actions" hidden>
+          <button class="btn btn--cta" id="btn-convert-retry" type="button">重新转换</button>
+          <label class="btn" for="convert-input" id="convert-another">换一张图</label>
+          <button class="btn" id="btn-convert-settings" type="button">改服务地址</button>
+        </div>
+      </div>
+      <div class="convert__done" id="convert-done" hidden>
+        <b id="convert-done-title">转换完成</b>
+        <p class="hint" id="convert-done-meta"></p>
+        <div class="btn-row">
+          <button class="btn btn--cta" id="btn-convert-open" type="button">去校对页</button>
+          <button class="btn" id="btn-convert-save" type="button">存进图纸库</button>
+        </div>
+      </div>
+    </div>
+    <input id="convert-input" class="sr-only" type="file" accept="image/*" aria-label="选择形象图">
+
     <div class="section">
       <div class="section__head">
         <h2 class="section__title">快捷入口</h2>
         <button class="btn--sm" id="btn-works-shortcut" type="button">我的作品</button>
       </div>
       <div class="quick">
+        <button class="btn" id="btn-quick-convert" type="button"><span aria-hidden="true">🖼️</span>形象图转图纸<small>照片玩偶一键出图</small></button>
         <button class="btn" id="btn-quick-correct" type="button"><span aria-hidden="true">🔍</span>校正图纸<small>先看可疑格</small></button>
         <button class="btn" id="btn-quick-batch" type="button"><span aria-hidden="true">📥</span>批量导入<small>多选一次识别</small></button>
         <button class="btn" id="btn-quick-assist" type="button"><span aria-hidden="true">🧩</span>辅助拼<small>一色一色来</small></button>
@@ -607,7 +715,7 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
       </div>
       <div class="card-solid">
         <p class="hint" id="library-summary">图纸库还空着</p>
-        <p class="hint" id="library-hint">批量导入里 100%一致的图纸自动存进来，不用再手点保存。</p>
+        <p class="hint" id="library-hint">批量导入里 100%一致的图纸自动存进来；识别和形象图转换的结果也能在校对页手动存。</p>
       </div>
     </div>
 
@@ -714,6 +822,7 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
     <div class="btn-row" style="margin-bottom:14px">
       <button class="btn btn--cta" id="btn-to-assist" type="button">确认好了，开始拼</button>
       <button class="btn" id="btn-to-stock" type="button">看豆子够不够</button>
+      <button class="btn" id="btn-save-lib" type="button">存进图纸库</button>
     </div>
   </section>
 
@@ -1310,6 +1419,41 @@ function coreToState(payload, name, now, extras){
   state.coreApi = extras.api ? {
     url:extras.api.url, status:extras.api.status, ms:extras.api.ms, transport:extras.api.transport
   } : null;
+  return state;
+}
+
+/* 形象图转换回包 -> 前端项目状态（core-convert-v1）
+   照着 core/API.md：codes 从 0 基按行访问、空格是 blank_code、hex_map 是已用色号的 MARD 色值。
+   转换结果不需要 OCR 复核（cell_ocr = not_run、置信度 1），也不做本图校准：
+   色号是「按色卡限色」算出来的，改格子就是改这一张图纸。 */
+function convertToState(payload, name, now, extras){
+  extras = extras || {};
+  apiValidateConvertPayload(payload);
+  var state = coreToState(payload, name, now || Date.now(), {
+    hexMap:payload.hex_map || {},
+    stock:extras.stock || {},
+    api:extras.api
+  });
+  var conv = payload.conversion || {};
+  state.source = 'convert';
+  state.sourceLabel = '形象图转图纸 · core 转换';
+  state.conversion = {
+    columns:conv.columns || state.cols,
+    rows:conv.rows || state.rows,
+    maxColors:conv.max_colors,
+    background:conv.background || 'auto',
+    backgroundMethod:conv.background_method || '',
+    outline:!!conv.outline,
+    denoise:conv.denoise !== false
+  };
+  state.totalBeads = payload.total_beads;
+  state.colorCount = typeof payload.color_count === 'number' ? payload.color_count : Object.keys(payload.counts || {}).length;
+  state.projectId = 'convert-' + Math.round((now || Date.now()) / 1000) + '-' +
+    (1000 + Math.floor(hash01(String(name || '') + ':' + (now || Date.now())) * 9000));
+  state.cellRgb = null;        /* 转换不按原图格子取色：色值以回包 hex_map 为准 */
+  state.cellRgbAt = 0;
+  state.anchors = [];
+  state.calibration = null;
   return state;
 }
 
@@ -2028,6 +2172,7 @@ var API_DEFAULT = {
   mode:'core',                    /* core = 真接口 / mock = 本地示例像素化 */
   base:'https://douxiaoman-core.onrender.com',    /* core/API.md：python3 -B -m core.server 默认监听这里 */
   path:'/core/recognize',
+  convertPath:'/core/convert',    /* core/API.md「形象图转拼豆」：同一个服务，独立的转换接口 */
   transport:'binary',              /* binary 原图字节（API.md 主路径）/ json dataURL（兼容路径） */
   timeoutMs:60000
 };
@@ -2041,6 +2186,25 @@ var API_STAGE_HINT = [
 var API_STAGE_AT = [0, 4000, 10000];    /* 阶段切换的时间点（毫秒），纯展示用 */
 var API_SLOW_MS = 12000;                /* 超过这个时间给「公网本来就慢」的说明 */
 var API_EXPECT_MS = 18000;              /* 公网平均等待，用来写预期 */
+
+/* 形象图转图纸：方板三档 / 色数上限五档（core/API.md 支持 8–208 格、1–221 色；
+   这里放常用低档 + core 的三档默认 16/24/32，104 格默认就是 32 色，界面必须选得到） */
+var CONVERT_SIZES = [52, 78, 104];
+var CONVERT_COLOR_OPTIONS = [8, 12, 16, 24, 32];
+/* 色数默认值逐字对齐 core/convert.py 的 default_colors：短边 <40 → 16，40–64 → 24，>64 → 32 */
+function convertColorTier(size){
+  var side = Number(size);
+  if (!(side > 0)) side = 78;
+  return side < 40 ? 16 : (side <= 64 ? 24 : 32);
+}
+var CONVERT_STAGES = ['抠图去底', '限色匹配', '描边去噪'];
+var CONVERT_STAGE_HINT = [
+  '先分离主体（透明底直接用，纯色底从四边去底）',
+  '把主体按面积采样到格子，再从 MARD 221 里挑最接近的色号',
+  '描边预留 + 去噪：孤立单格并进相邻色块'
+];
+var CONVERT_STAGE_AT = [0, 1800, 5000];   /* 转换比识别快：本地 0.5–2 秒，公网 5–15 秒 */
+var CONVERT_SLOW_MS = 8000;
 function apiStageAt(elapsedMs){
   var ms = Math.max(0, Number(elapsedMs) || 0);
   if (ms >= API_STAGE_AT[2]) return 2;
@@ -2057,10 +2221,26 @@ function apiElapsedText(elapsedMs, stage, timeoutMs){
   }
   return text;
 }
+function convertStageAt(elapsedMs){
+  var ms = Math.max(0, Number(elapsedMs) || 0);
+  if (ms >= CONVERT_STAGE_AT[2]) return 2;
+  if (ms >= CONVERT_STAGE_AT[1]) return 1;
+  return 0;
+}
+function convertElapsedText(elapsedMs, stage, timeoutMs){
+  var sec = Math.max(0, Math.round((Number(elapsedMs) || 0) / 1000));
+  var text = '已等 ' + sec + ' 秒 · 第 ' + ((stage || 0) + 1) + '/3 步：' + CONVERT_STAGE_HINT[stage || 0];
+  if ((elapsedMs || 0) >= 30000){
+    text += ' · 还在算，最多等到 ' + Math.round((Number(timeoutMs) || 60000) / 1000) + ' 秒会自动超时';
+  } else if ((elapsedMs || 0) >= CONVERT_SLOW_MS){
+    text += ' · 转换要抠图 + 限色，公网会慢一点，别刷新';
+  }
+  return text;
+}
 /* 失败时卡在哪一步：0 读取统计表 / 1 定位网格线 / 2 逐格识别色号 */
 var API_FAIL_STEP = {
   unreachable:0, timeout:0, route:0, badjson:0, request:0, tooLarge:0, media:0,
-  grid:1, server:2, badpayload:2, http:2, unknown:0, mock:0
+  grid:1, server:2, badpayload:2, http:2, unknown:0, mock:0, subject:0
 };
 
 function apiError(kind, title, detail){
@@ -2083,12 +2263,25 @@ function apiClassify(err){
 var API_FAIL_TITLE = {
   grid:'网格没认出来', request:'请求不合法', tooLarge:'图片太大了', media:'请求格式不对',
   timeout:'识别超时', route:'接口路径不对', server:'识别服务内部报错',
-  http:'识别请求被拒绝', badjson:'回的不是识别 JSON'
+  http:'识别请求被拒绝', badjson:'回的不是识别 JSON', subject:'没抠出主体',
+  mock:'当前是本地示例模式'
 };
 /* 按 core/API.md 的错误码表归类，前端只负责把它翻成大白话 */
 function apiKindOfFailure(status, code){
   code = String(code || '');
   if (status === 422 || code === 'grid_detection_failed' || /grid|网格/i.test(code)) return 'grid';
+  if (status === 408 || code === 'request_timeout') return 'timeout';
+  if (status === 413 || code === 'image_too_large') return 'tooLarge';
+  if (status === 415 || code === 'unsupported_media_type') return 'media';
+  if (status === 404 || status === 405 || code === 'not_found') return 'route';
+  if (status === 400 || code === 'invalid_request' || code === 'invalid_image') return 'request';
+  if (status >= 500) return 'server';
+  return 'http';
+}
+/* 转换接口的错误码表（core/API.md「形象图转拼豆」）：422 这里是 subject_not_found，不是网格失败 */
+function apiKindOfConvertFailure(status, code){
+  code = String(code || '');
+  if (code === 'subject_not_found' || (status === 422 && code !== 'grid_detection_failed')) return 'subject';
   if (status === 408 || code === 'request_timeout') return 'timeout';
   if (status === 413 || code === 'image_too_large') return 'tooLarge';
   if (status === 415 || code === 'unsupported_media_type') return 'media';
@@ -2164,6 +2357,72 @@ function apiValidatePayload(payload){
   return payload;
 }
 
+/* ---------- 形象图转图纸：POST /core/convert ----------
+   参数照 core/API.md 放查询串（size / max_colors / background / outline / denoise），
+   正文与识别一致：原图字节或 JSON {"image":"data:image/png;base64,…"}。 */
+function convertUrl(cfg){
+  cfg = cfg || API.config;
+  var base = String(cfg.base || '').replace(/\/+$/, '');
+  var p = String(cfg.convertPath || '/core/convert');
+  if (p.charAt(0) !== '/') p = '/' + p;
+  return base + p;
+}
+function convertQuery(opts){
+  opts = opts || {};
+  var size = Number(opts.size) || 78;
+  return [
+    'size=' + encodeURIComponent(String(size)),
+    /* 没传 max_colors 就按 core 的分档兜底，不写死 16 */
+    'max_colors=' + Number(opts.maxColors || convertColorTier(size)),
+    'background=' + encodeURIComponent(String(opts.background || 'auto')),
+    'outline=' + (opts.outline ? 'true' : 'false'),
+    'denoise=' + (opts.denoise === false ? 'false' : 'true')
+  ].join('&');
+}
+function apiBuildConvertRequest(opts, cfg){
+  opts = opts || {};
+  cfg = cfg || API.config;
+  var url = convertUrl(cfg);
+  var qs = convertQuery(opts);
+  url += (url.indexOf('?') >= 0 ? '&' : '?') + qs;
+  var headers = {}, body;
+  if (cfg.transport === 'json'){
+    body = JSON.stringify({image:opts.dataUrl});
+    headers['Content-Type'] = 'application/json';
+  } else {
+    body = opts.file || dataUrlToBlob(opts.dataUrl);
+    headers['Content-Type'] = (opts.file && opts.file.type) || 'image/png';
+  }
+  return {url:url, init:{method:'POST', headers:headers, body:body}};
+}
+/* 转换回包比识别多几个必填字段：颗数合计要对得上，色值表要有，空格色号要说清 */
+function apiValidateConvertPayload(payload){
+  apiValidatePayload(payload);
+  if (!payload.counts || typeof payload.counts !== 'object' || Array.isArray(payload.counts)){
+    throw apiError('badpayload', '转换结果缺 counts', '字段 counts 为空');
+  }
+  if (!payload.hex_map || typeof payload.hex_map !== 'object' || Array.isArray(payload.hex_map)){
+    throw apiError('badpayload', '转换结果缺 hex_map', '字段 hex_map 为空');
+  }
+  if (!payload.blank_code || typeof payload.blank_code !== 'string'){
+    throw apiError('badpayload', '转换结果缺 blank_code', '空格色号没给');
+  }
+  if (typeof payload.total_beads !== 'number' || !isFinite(payload.total_beads)){
+    throw apiError('badpayload', '转换结果缺 total_beads', '总颗数没给');
+  }
+  var sum = 0;
+  Object.keys(payload.counts).forEach(function(code){ sum += Number(payload.counts[code]) || 0; });
+  if (sum !== payload.total_beads){
+    throw apiError('badpayload', '转换结果颗数对不上',
+      'counts 合计 ' + sum + '，total_beads ' + payload.total_beads);
+  }
+  if (typeof payload.color_count === 'number' && payload.color_count !== Object.keys(payload.counts).length){
+    throw apiError('badpayload', '转换结果色数对不上',
+      'color_count ' + payload.color_count + '，counts 有 ' + Object.keys(payload.counts).length + ' 色');
+  }
+  return payload;
+}
+
 var API = {
   config:copyApiDefaults(),
   defaults:API_DEFAULT,
@@ -2192,6 +2451,7 @@ var API = {
       });
       if (q.api) cfg.base = q.api;
       if (q.path) cfg.path = q.path;
+      if (q.convertPath) cfg.convertPath = q.convertPath;
       if (q.transport) cfg.transport = q.transport;
       if (q.mode) cfg.mode = q.mode === 'mock' ? 'mock' : 'core';
     }
@@ -2216,6 +2476,7 @@ var API = {
     return this.config;
   },
   url:function(){ return apiUrl(this.config); },
+  convertUrl:function(cfg){ return convertUrl(cfg || this.config); },
   summary:function(){
     var cfg = this.config;
     if (cfg.mode === 'mock') return '本地示例（不联网，结果不是真识别）';
@@ -2286,6 +2547,50 @@ var API = {
       if (timedOut) throw apiError('timeout', '识别超时', '等了 ' + Math.round(timeoutMs / 1000) + ' 秒没回话');
       throw apiClassify(err);
     });
+  },
+  /* 形象图转图纸：同一套超时 / 失败分类 / 回包校验，只是换接口和参数校验 */
+  convert:function(opts, cfg){
+    cfg = cfg || this.config;
+    opts = opts || {};
+    if (cfg.mode === 'mock') return Promise.reject(apiError('mock', '当前是本地示例模式', 'mode=mock 不发转换请求'));
+    var built = apiBuildConvertRequest(opts, cfg);
+    var started = Date.now();
+    var timeoutMs = Number(cfg.timeoutMs) || 60000;
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = null, timedOut = false;
+    var init = built.init;
+    if (ctrl){
+      init.signal = ctrl.signal;
+      timer = setTimeout(function(){ timedOut = true; ctrl.abort(); }, timeoutMs);
+    }
+    var meta = {url:built.url, transport:cfg.transport, started:started, kind:'convert'};
+    return fetch(built.url, init).then(function(res){
+      return res.text().then(function(text){ return {res:res, text:text}; });
+    }).then(function(got){
+      if (timer) clearTimeout(timer);
+      var res = got.res, text = got.text;
+      meta.status = res.status;
+      meta.ms = Date.now() - started;
+      if (!res.ok){
+        var parsed = null;
+        try{ parsed = JSON.parse(text); }catch(e){}
+        var errObj = parsed && parsed.error ? parsed.error : {};
+        var detail = String(errObj.message || errObj.code || text || '').slice(0, 180);
+        var kind = apiKindOfConvertFailure(res.status, errObj.code);
+        throw apiError(kind, API_FAIL_TITLE[kind] || '转换失败',
+          'HTTP ' + res.status + (detail ? ' · ' + detail : '') + ' · ' + built.url);
+      }
+      var payload;
+      try{ payload = JSON.parse(text); }
+      catch(e){ throw apiError('badjson', '转换结果不是 JSON', String(text || '').slice(0, 160)); }
+      apiValidateConvertPayload(payload);
+      meta.payload = payload;
+      return {payload:payload, meta:meta};
+    })['catch'](function(err){
+      if (timer) clearTimeout(timer);
+      if (timedOut) throw apiError('timeout', '转换超时', '等了 ' + Math.round(timeoutMs / 1000) + ' 秒没回话');
+      throw apiClassify(err);
+    });
   }
 };
 API.readConfig();
@@ -2300,6 +2605,10 @@ API.readConfig();
    ========================================================= */
 var BATCH_CONCURRENCY = 2;     /* 免费档并发上限，别再加 */
 var BATCH_MAX_ITEMS = 100;     /* 一次最多排 100 张（跟竞品同量级） */
+/* 本地示例（mode=mock）的批量像素化固定按 24×20 采样：跟当前项目尺寸解耦，
+   否则当前项目是 52×52 转换图纸时，48×40 的干净图被放大采样会把色块边缘插值成杂色 */
+var BATCH_MOCK_COLS = 24;
+var BATCH_MOCK_ROWS = 20;
 var LIBRARY_KEY = 'dxm.v1.library';
 var LIBRARY_MAX = 30;          /* 图纸库最多留 30 张存档，超了丢最老的 */
 
@@ -2691,6 +3000,12 @@ var DXM = {
   API:API, API_STAGES:API_STAGES, API_DEFAULT:API_DEFAULT,
   apiError:apiError, apiClassify:apiClassify, apiUrl:apiUrl, apiValidatePayload:apiValidatePayload,
   apiKindOfFailure:apiKindOfFailure, API_FAIL_TITLE:API_FAIL_TITLE,
+  CONVERT_SIZES:CONVERT_SIZES, CONVERT_COLOR_OPTIONS:CONVERT_COLOR_OPTIONS,
+  convertColorTier:convertColorTier,
+  CONVERT_STAGES:CONVERT_STAGES, CONVERT_STAGE_AT:CONVERT_STAGE_AT, CONVERT_SLOW_MS:CONVERT_SLOW_MS,
+  convertUrl:convertUrl, convertQuery:convertQuery, apiBuildConvertRequest:apiBuildConvertRequest,
+  apiValidateConvertPayload:apiValidateConvertPayload, apiKindOfConvertFailure:apiKindOfConvertFailure,
+  convertToState:convertToState, convertStageAt:convertStageAt, convertElapsedText:convertElapsedText,
   hash01:hash01, contrast:contrast, relLum:relLum, hexToRgb:hexToRgb, inkOn:inkOn,
   srgbToLab:srgbToLab, nearestCode:nearestCode, deltaE:deltaE,
   countCodes:countCodes, artToCodes:artToCodes, buildDemo:buildDemo, buildFromCodes:buildFromCodes,
@@ -2709,6 +3024,7 @@ var DXM = {
   apiStageAt:apiStageAt, apiElapsedText:apiElapsedText,
   API_STAGE_HINT:API_STAGE_HINT, API_STAGE_AT:API_STAGE_AT, API_SLOW_MS:API_SLOW_MS, API_EXPECT_MS:API_EXPECT_MS,
   BATCH_CONCURRENCY:BATCH_CONCURRENCY, BATCH_MAX_ITEMS:BATCH_MAX_ITEMS, BATCH_STATUS:BATCH_STATUS,
+  BATCH_MOCK_COLS:BATCH_MOCK_COLS, BATCH_MOCK_ROWS:BATCH_MOCK_ROWS,
   BATCH_FILTERS:BATCH_FILTERS, LIBRARY_KEY:LIBRARY_KEY, LIBRARY_MAX:LIBRARY_MAX,
   batchVerdict:batchVerdict, batchStatusOf:batchStatusOf, batchCounts:batchCounts, batchFilter:batchFilter,
   batchElapsedText:batchElapsedText, createBatchQueue:createBatchQueue,
@@ -2723,7 +3039,9 @@ globalThis.DXM = DXM;
    7. 运行期状态与界面
    ========================================================= */
 var appState = null;
-var session = {upload:null, showResume:false, savedAt:0, legendTab:'all', suspectLimit:12, sheen:0, calibMode:false};
+var session = {upload:null, showResume:false, savedAt:0, legendTab:'all', suspectLimit:12, sheen:0, calibMode:false,
+  convert:null, convertOpen:false, convertSize:78, convertMaxColors:convertColorTier(78), convertColorsAuto:true,
+  convertBackground:'auto', convertOutline:false};
 
 function boot(){
   var doc = document;
@@ -2859,15 +3177,20 @@ function boot(){
     $('#api-summary').textContent = API.summary();
     $('#api-state').textContent = apiStateText();
     renderUpload();
+    renderConvert();
   }
 
   function sourceText(){
+    if (appState.source === 'convert') return '形象图转图纸 · core 转换';
     if (appState.source === 'core') return '真识别 · core 接口';
     if (appState.source === 'mock') return '本地示例像素化（不是真识别）';
     return '示例数据（不是识别结果）';
   }
   function apiStateText(){
     if (API.config.mode === 'mock') return '现在是本地示例模式：上传只在本机像素化，不发请求，也不算真识别。点「设置」可以切回真接口。';
+    if (appState.source === 'convert' && appState.coreApi) {
+      return '上一张形象图：HTTP ' + appState.coreApi.status + ' · ' + appState.coreApi.ms + ' ms · ' + appState.coreApi.url;
+    }
     if (appState.source === 'core' && appState.coreApi) {
       return '上一次识别：HTTP ' + appState.coreApi.status + ' · ' + appState.coreApi.ms + ' ms · ' + appState.coreApi.url;
     }
@@ -2969,8 +3292,323 @@ function boot(){
     btn.disabled = up.phase !== 'done';
   }
 
-  function uplStepsHTML(step, failed, failStep){
-    return API_STAGES.map(function(t, i){
+  /* ---------- 形象图转图纸：首页卡片、等待、失败、结果 ---------- */
+  var convertTimer = null;
+  function stopConvertTimer(){ if (convertTimer){ clearInterval(convertTimer); convertTimer = null; } }
+  function convertOpts(){
+    var size = Number(session.convertSize) || 78;
+    return {
+      size:size,
+      maxColors:Number(session.convertMaxColors) || convertColorTier(size),
+      background:session.convertBackground || 'auto',
+      outline:!!session.convertOutline,
+      denoise:true
+    };
+  }
+  function convertMethodText(method){
+    var map = {alpha:'透明通道', border:'四边纯色底', grabcut:'GrabCut 抠图',
+      keep:'保留原图背景', fallback_keep:'没分离出主体，保留整图', mock:'本地像素化'};
+    return map[method] || (method || '自动');
+  }
+  function renderConvert(){
+    var card = $('#convert-card');
+    if (!card) return;
+    var cv = session.convert;
+    if (!session.convertOpen && !cv){ card.hidden = true; return; }
+    card.hidden = false;
+    var phase = cv ? cv.phase : 'idle';
+    var badge = $('#convert-badge'), status = $('#convert-status');
+    var steps = $('#convert-steps'), bar = $('#convert-bar'), elapsed = $('#convert-elapsed');
+    var msg = $('#convert-msg'), fix = $('#convert-fix'), acts = $('#convert-fail-actions');
+    var done = $('#convert-done'), thumb = $('#convert-thumb');
+
+    $$('#convert-size .btn--sm').forEach(function(b){
+      b.setAttribute('aria-pressed', String(Number(b.dataset.size) === Number(session.convertSize)));
+    });
+    $$('#convert-colors .btn--sm').forEach(function(b){
+      b.setAttribute('aria-pressed', String(Number(b.dataset.colors) === Number(session.convertMaxColors)));
+    });
+    $$('#convert-background .btn--sm').forEach(function(b){
+      b.setAttribute('aria-pressed', String(b.dataset.background === session.convertBackground));
+    });
+    $$('#convert-outline .btn--sm').forEach(function(b){
+      b.setAttribute('aria-pressed', String((b.dataset.outline === '1') === !!session.convertOutline));
+    });
+
+    if (cv && cv.dataUrl){
+      thumb.src = cv.dataUrl;
+      thumb.hidden = false;
+      $('#convert-name').textContent = cv.name;
+      $('#convert-meta').textContent = Math.max(1, Math.round((cv.size || 0) / 1024)) + ' KB · ' +
+        (phase === 'running' ? '正在转换，别走开'
+          : (phase === 'done' ? '已转换：' + (cv.result ? cv.result.cols + '×' + cv.result.rows + ' · ' + cv.result.colors + ' 色' : '结果在校对页')
+            : '原图会 POST 给 ' + convertUrl()));
+      $('#convert-pick').textContent = '换一张图';
+    } else {
+      thumb.hidden = true;
+      $('#convert-name').textContent = '还没选图';
+      $('#convert-meta').textContent = '选一张主体清楚的照片；透明底或纯色底抠得最干净';
+      $('#convert-pick').textContent = '选择形象图';
+    }
+    $('#convert-src').textContent = 'POST ' + convertUrl();
+
+    var start = $('#btn-convert-start');
+    start.disabled = !(cv && cv.dataUrl) || phase === 'running';
+    start.textContent = phase === 'running' ? '转换中…' : (phase === 'done' ? '按新参数再转一次' : '开始转换');
+    fix.hidden = true;
+    acts.hidden = true;
+    done.hidden = phase !== 'done';
+    status.hidden = phase === 'idle' || phase === 'done';
+
+    if (phase === 'idle'){
+      badge.textContent = '等待选图';
+      badge.className = 'status status--warn';
+      return;
+    }
+    if (phase === 'running'){
+      var stage = Math.min(CONVERT_STAGES.length - 1, cv.stage || 0);
+      badge.textContent = '转换中 ' + (stage + 1) + '/3 · ' + CONVERT_STAGES[stage];
+      badge.className = 'status status--warn';
+      status.hidden = false;
+      steps.hidden = false;
+      steps.innerHTML = uplStepsHTML(stage, false, 0, CONVERT_STAGES);
+      bar.hidden = false;
+      bar.dataset.stage = String(stage);
+      bar.dataset.hold = 'true';
+      bar.setAttribute('aria-valuenow', String(stage + 1));
+      elapsed.hidden = false;
+      elapsed.textContent = convertElapsedText(cv.elapsed || 0, stage, API.config.timeoutMs);
+      status.dataset.slow = String((cv.elapsed || 0) >= CONVERT_SLOW_MS);
+      msg.textContent = '正在' + CONVERT_STAGES[stage] + '：' + CONVERT_STAGE_HINT[stage] +
+        '。先别刷新，也别重复点「开始转换」。';
+      return;
+    }
+    if (phase === 'failed'){
+      var info = cv.error || apiError('unknown', '转换失败', '');
+      var f = convertFailInfo(info);
+      badge.textContent = f.badge;
+      badge.className = 'status status--err';
+      status.hidden = false;
+      steps.hidden = false;
+      steps.innerHTML = uplStepsHTML(info.step, true, info.step, CONVERT_STAGES);
+      bar.hidden = false;
+      bar.dataset.stage = String(info.step);
+      bar.dataset.hold = 'false';
+      bar.setAttribute('aria-valuenow', String(info.step + 1));
+      elapsed.hidden = false;
+      elapsed.textContent = '卡在第 ' + (info.step + 1) + '/3 步「' + CONVERT_STAGES[info.step] + '」' +
+        (cv.ms ? ' · 已等 ' + Math.round(cv.ms / 1000) + ' 秒' : '') + ' · ' + f.badge.replace(/^✕ /, '');
+      status.dataset.slow = 'false';
+      msg.textContent = f.msg;
+      fix.hidden = false;
+      $('#convert-fix-title').textContent = f.fixTitle;
+      $('#convert-fix-list').innerHTML = f.fixes.map(function(t){ return '<li>' + t + '</li>'; }).join('');
+      acts.hidden = false;
+      return;
+    }
+    if (phase === 'done'){
+      var r = cv.result || {cols:0, rows:0, colors:0, totalBeads:0};
+      badge.textContent = '✓ 转换完成';
+      badge.className = 'status status--ok';
+      $('#convert-done-title').textContent = '转换完成：' + r.cols + '×' + r.rows + ' 格 · ' +
+        r.colors + ' 色 · ' + r.totalBeads + ' 颗';
+      $('#convert-done-meta').textContent = '用时 ' + (r.seconds === undefined
+          ? Math.round((r.ms || 0) / 1000) : r.seconds) + ' 秒' +
+        (r.ms ? ' · ' + r.ms + ' ms' : '') +
+        (r.method ? ' · 去底方式：' + convertMethodText(r.method) : '') +
+        (r.mock ? ' · 本地示例像素化（不是真转换）' : '') +
+        '。结果已经进校对页：逐格能改色、颗数跟着变，改完可以存图纸库。';
+      $('#btn-convert-save').textContent = appState.libraryId ? '已存进图纸库 · 再存一次' : '存进图纸库';
+    }
+  }
+
+  /* 转换失败的提示：每种失败都写清「卡在哪 + 下一步点哪」 */
+  function convertFailInfo(info){
+    var url = convertUrl();
+    switch (info.kind){
+      case 'unreachable':
+        return {badge:'✕ 连不上转换服务',
+          msg:'转换服务没连上（' + (info.detail || url) + '）。识别和转换是同一个 core 服务，服务没起或被跨源拦了。',
+          fixTitle:'怎么连上',
+          fixes:['在项目根目录起 core 服务：python3 -B -m core.server --palette mard-221（默认 127.0.0.1:8765）',
+                 '页面开了端口时，服务要加 --allow-origin http://127.0.0.1:你的端口，否则浏览器会拦',
+                 '当前转换地址 ' + url + '，端口不一样就点「改服务地址」',
+                 '点「测一下连接」能马上确认服务在不在']};
+      case 'subject':
+        return {badge:'✕ 没抠出主体', msg:'这张图没和背景分开：' + (info.detail || '没分离出主体') + '。',
+          fixTitle:'换张图或换参数',
+          fixes:['用透明底素材，或主体居中的照片，主体别贴边',
+                 '把背景改成「保留背景」再转一次（背景也当图案拼）',
+                 '尺寸调大一档（52 → 78），格子太小时主体会被覆盖率过滤掉',
+                 '先裁到主体附近再上传，别让背景占掉大半张图']};
+      case 'timeout':
+        return {badge:'✕ 转换超时', msg:info.detail || '服务一直没回话。', fixTitle:'怎么办',
+          fixes:['104 格 + GrabCut 抠图最慢，先换 52 格试',
+                 '公网服务冷启动会慢，等 20 秒再试一次',
+                 '超时时间在「接口设置」里能调，默认 60 秒']};
+      case 'route':
+        return {badge:'✕ 转换路径不对', msg:info.detail || ('路径 ' + API.config.convertPath + ' 上没有转换接口'),
+          fixTitle:'对一下路径',
+          fixes:['core 服务的转换接口是 /core/convert，别写成 /convert 以外的路径',
+                 '服务地址结尾别多写斜杠','改完点「重新转换」']};
+      case 'request':
+        return {badge:'✕ 请求不合法', msg:'服务说这个转换请求不对：' + (info.detail || 'HTTP 400') + '。',
+          fixTitle:'对一下请求',
+          fixes:['size 只能是 52 / 78 / 104（或 宽x高），每边 8–208',
+                 'max_colors 要在 1–221 之间','同一个参数别在查询串里传两次']};
+      case 'tooLarge':
+        return {badge:'✕ 图片太大了', msg:'服务不收这么大的图：' + (info.detail || 'HTTP 413') + '。',
+          fixTitle:'压一下再传',
+          fixes:['单张上限 16 MiB、1600 万像素','先缩到长边 2000 像素以内再传','手机原图可以先裁掉多余背景']};
+      case 'media':
+        return {badge:'✕ 请求格式不对', msg:'服务不认这个 Content-Type：' + (info.detail || 'HTTP 415') + '。',
+          fixTitle:'换个请求格式',
+          fixes:['接口设置里换「原图字节 POST」或「JSON dataURL」','原图模式必须是 image/* 或 application/octet-stream']};
+      case 'server':
+        return {badge:'✕ 服务内部报错', msg:info.detail || '服务返回 5xx，转换这一步挂了。',
+          fixTitle:'看服务那边',
+          fixes:['看一眼 core 服务的控制台日志','确认 Pillow / numpy / OpenCV 都装齐',
+                 '换「保留背景」绕过抠图再试一次','重启服务后再点「重新转换」']};
+      case 'badjson':
+        return {badge:'✕ 回来的格式不对', msg:'服务返回的不是转换 JSON（可能是报错页或代理页）。',
+          fixTitle:'对一下返回',
+          fixes:['成功时要直接返回 core-convert-v1 的 JSON','确认请求打到了转换接口，不是别的页面']};
+      case 'badpayload':
+        return {badge:'✕ 结果缺字段', msg:info.detail || '转换 JSON 字段不全。', fixTitle:'对一下字段',
+          fixes:['字段照 core/API.md：codes / counts / hex_map / blank_code / total_beads 必须有',
+                 'counts 合计要等于 total_beads','把服务实际输出贴出来对一下']};
+      case 'mock':
+        return {badge:'✕ 当前是本地示例模式', msg:'本地示例模式不发转换请求，转换得连真 core 服务。',
+          fixTitle:'切回真接口',
+          fixes:['点「改服务地址」，识别方式选「真接口」','或者把地址栏的 mode=mock 去掉再打开页面',
+                 '真接口默认打本机 http://127.0.0.1:8765']};
+      default:
+        return {badge:'✕ 转换失败', msg:info.detail || info.title || '未知错误', fixTitle:'怎么办',
+          fixes:['点「重新转换」再试一次','还不行就换一张图或改服务地址']};
+    }
+  }
+
+  function tickConvert(){
+    var cv = session.convert;
+    if (!cv || cv.phase !== 'running') return;
+    cv.elapsed = Date.now() - cv.startedAt;
+    var stage = convertStageAt(cv.elapsed);
+    if (cv.stage !== stage){
+      cv.stage = stage;
+      var steps = $('#convert-steps');
+      if (steps) steps.innerHTML = uplStepsHTML(stage, false, 0, CONVERT_STAGES);
+    }
+    var badge = $('#convert-badge');
+    if (badge) badge.textContent = '转换中 ' + (stage + 1) + '/3 · ' + CONVERT_STAGES[stage];
+    var bar = $('#convert-bar');
+    if (bar){ bar.dataset.stage = String(stage); bar.setAttribute('aria-valuenow', String(stage + 1)); }
+    var elapsed = $('#convert-elapsed');
+    if (elapsed) elapsed.textContent = convertElapsedText(cv.elapsed, stage, API.config.timeoutMs);
+    var status = $('#convert-status');
+    if (status) status.dataset.slow = String(cv.elapsed >= CONVERT_SLOW_MS);
+  }
+
+  function onConvertFile(ev){
+    var file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    if (!/^image\//.test(file.type)){ toast('选一张图片（jpg / png 都行）'); return; }
+    var reader = new FileReader();
+    reader.onload = function(){
+      stopConvertTimer();
+      session.convertOpen = true;
+      session.convert = {
+        file:file, dataUrl:reader.result, name:file.name, size:file.size,
+        phase:'idle', stage:0, error:null, result:null, ms:0, elapsed:0, startedAt:0
+      };
+      renderConvert();
+      toast('图选好了：挑尺寸和色数，再点「开始转换」');
+    };
+    reader.onerror = function(){ toast('本地读取失败，换一张图'); };
+    reader.readAsDataURL(file);
+  }
+
+  function startConvert(){
+    var cv = session.convert;
+    if (!cv || !cv.dataUrl){ toast('先选一张形象图'); return; }
+    if (API.config.mode === 'mock'){
+      cv.phase = 'failed';
+      cv.error = apiError('mock', '当前是本地示例模式', 'mode=mock 不发转换请求');
+      cv.ms = 0;
+      renderConvert();
+      toast('本地示例模式不发转换请求，点「改服务地址」切回真接口');
+      return;
+    }
+    stopConvertTimer();
+    var opts = convertOpts();
+    cv.phase = 'running';
+    cv.stage = 0;
+    cv.elapsed = 0;
+    cv.error = null;
+    cv.result = null;
+    cv.ms = 0;
+    cv.startedAt = Date.now();
+    cv.apiUrl = convertUrl();
+    cv.opts = opts;
+    var run = cv;
+    renderConvert();
+    convertTimer = setInterval(tickConvert, 250);
+    API.convert({
+      file:cv.file, dataUrl:cv.dataUrl, name:cv.name,
+      size:opts.size, maxColors:opts.maxColors, background:opts.background,
+      outline:opts.outline, denoise:opts.denoise
+    }).then(function(got){
+      stopConvertTimer();
+      if (session.convert !== run) return null;      /* 中途换了图：旧回包不往新项目上盖 */
+      return finishConvert(got.payload, got.meta, run);
+    })['catch'](function(err){
+      stopConvertTimer();
+      if (!session.convert || session.convert !== run) return;
+      var info = apiClassify(err);
+      session.convert.phase = 'failed';
+      session.convert.error = info;
+      session.convert.stage = info.step;
+      session.convert.ms = Date.now() - (session.convert.startedAt || Date.now());
+      session.convert.elapsed = session.convert.ms;
+      renderConvert();
+      toast(info.title + '，可以重试或换一张图');
+    });
+  }
+
+  /* 转换回包：整份 hex_map 直接用（限色和描边结果以服务为准），建项目、进校对页 */
+  function finishConvert(payload, meta, run){
+    var cv = run || session.convert;
+    if (!cv || session.convert !== cv) return null;
+    var startedAt = cv.startedAt || Date.now();
+    var name = cv.name.replace(/\.[a-zA-Z0-9]+$/, '') || '形象图图纸';
+    appState = convertToState(payload, name, Date.now(), {
+      stock:carryStock(appState, payload.codes),
+      api:meta
+    });
+    save();
+    cv.phase = 'done';
+    cv.elapsed = Date.now() - startedAt;
+    cv.result = {
+      cols:payload.columns, rows:payload.rows,
+      colors:typeof payload.color_count === 'number' ? payload.color_count : Object.keys(payload.counts || {}).length,
+      totalBeads:payload.total_beads,
+      method:payload.conversion && payload.conversion.background_method,
+      ms:meta && meta.ms, status:meta && meta.status,
+      seconds:Math.max(1, Math.round((meta && meta.ms ? meta.ms : cv.elapsed) / 1000))
+    };
+    session.legendTab = 'all';
+    session.suspectLimit = 12;
+    session.calibMode = false;
+    renderAll();
+    go('correct');
+    toast('转换完成：' + payload.columns + '×' + payload.rows + ' 格 · ' +
+      cv.result.colors + ' 色 · ' + payload.total_beads + ' 颗，已进校对页');
+    return appState;
+  }
+
+  function uplStepsHTML(step, failed, failStep, stages){
+    stages = stages || API_STAGES;
+    return stages.map(function(t, i){
       var state = failed
         ? (i < failStep ? 'done' : (i === failStep ? 'fail' : ''))
         : (i < step ? 'done' : (i === step ? 'now' : ''));
@@ -3047,11 +3685,20 @@ function boot(){
     var susCodes = {};
     sus.forEach(function(s){ susCodes[s.code] = true; });
 
-    $('#correct-status').textContent = sus.length ? '⚠ 可疑 ' + sus.length + ' 格' : '✓ 没有可疑格';
+    $('#correct-status').textContent = appState.source === 'convert'
+      ? '✓ 转换完成 · ' + (appState.colorCount || all.length) + ' 色'
+      : (sus.length ? '⚠ 可疑 ' + sus.length + ' 格' : '✓ 没有可疑格');
     $('#correct-status').className = 'status ' + (sus.length ? 'status--suspect' : 'status--ok');
     var th = typeof appState.threshold === 'number' ? appState.threshold : SUSPECT_THRESHOLD;
-    $('#correct-source').textContent = '数据来源：' + sourceText() + ' · 可疑阈值 ' + th.toFixed(2) +
-      '（与 core 一致）' + (appState.paletteApprox ? ' · 有色号颜色是按原图取的近似值' : '');
+    var conv = appState.source === 'convert' ? (appState.conversion || null) : null;
+    var convText = conv
+      ? ' · ' + (conv.columns || appState.cols) + '×' + (conv.rows || appState.rows) + ' · 最多 ' + (conv.maxColors || '—') + ' 色' +
+        (conv.outline ? ' · 黑豆描边' : '') + (conv.background === 'keep' ? ' · 保留背景' : '')
+      : '';
+    $('#correct-source').textContent = '数据来源：' + sourceText() + convText +
+      (conv
+        ? ' · 色号按 MARD 色卡限色，改一格直接记进这张图纸'
+        : ' · 可疑阈值 ' + th.toFixed(2) + '（与 core 一致）' + (appState.paletteApprox ? ' · 有色号颜色是按原图取的近似值' : ''));
     $('#tab-n-all').textContent = all.length;
     $('#tab-n-diff').textContent = diffs.length;
     $('#tab-n-sus').textContent = Object.keys(susCodes).length;
@@ -3115,6 +3762,8 @@ function boot(){
     if (canvas) canvas.dataset.calib = session.calibMode ? 'on' : 'off';
     renderHints();
     renderCalib();
+    var saveBtn = $('#btn-save-lib');
+    if (saveBtn) saveBtn.textContent = appState.libraryId ? '已存进图纸库 · 再存一次' : '存进图纸库';
   }
 
   /* ---------- 本图校准 ---------- */
@@ -3127,6 +3776,9 @@ function boot(){
   function renderCalib(){
     var card = $('#calib-card');
     if (!card) return;
+    /* 转换结果是按色卡限色生成的，置信度恒为 1、没有原图逐格色值：本图校准不适用 */
+    if (appState.source === 'convert'){ card.hidden = true; return; }
+    card.hidden = false;
     var can = !!(appState.cellRgb && appState.cellRgb.length);
     var anchors = appState.anchors || [];
     var cal = appState.calibration;
@@ -3335,7 +3987,7 @@ function boot(){
   /* 队列里每张怎么识别：真接口 / 本地示例，两种都返回 {state} */
   function batchRecognize(item){
     if (API.config.mode === 'mock'){
-      return mockStateFromDataUrl(item.dataUrl, batchName(item.name), appState.cols, appState.rows)
+      return mockStateFromDataUrl(item.dataUrl, batchName(item.name), BATCH_MOCK_COLS, BATCH_MOCK_ROWS)
         .then(function(state){ return {state:state}; });
     }
     return API.recognize({file:item.file, dataUrl:item.dataUrl, name:item.name}).then(function(got){
@@ -3545,6 +4197,29 @@ function boot(){
     renderLibrary();
     toast('已从图纸库删掉');
   }
+  /* 手动存图纸库：识别结果和形象图转换结果都能存；批量导入里 100% 一致的仍是自动存 */
+  function saveCurrentToLibrary(){
+    if (!appState || !appState.codes){ toast('还没有能存的图纸'); return null; }
+    var entry = libraryEntry(appState, {
+      id:'lib-' + appState.projectId,
+      seed:appState.projectId,
+      now:Date.now()
+    });
+    if (appState.source === 'convert'){
+      entry.verdict = 'convert';
+      entry.verdictLabel = '形象图转换';
+      entry.reason = '形象图转图纸 · 图例由最终矩阵生成，差值为 0 是基准不是真值校验';
+    }
+    batch.lib = libraryAdd(batch.lib, entry);
+    libSave();
+    appState.libraryId = entry.id;
+    save();
+    renderLibrary();
+    renderCorrect();
+    renderConvert();
+    toast('已存进图纸库：' + entry.name + ' · ' + entry.cols + '×' + entry.rows + ' · ' + (entry.verdictLabel || ''));
+    return entry;
+  }
   function renderLibrary(){
     var sum = $('#library-summary');
     if (!sum) return;
@@ -3557,7 +4232,7 @@ function boot(){
     sum.textContent = '图纸库 ' + n + ' 张 · 最近「' + shortName(last.name) + '」' + fmtClock(last.savedAt) +
       ' · ' + last.cols + '×' + last.rows + ' · ' + (last.verdictLabel || '100%一致');
     var hint = $('#library-hint');
-    if (hint) hint.textContent = '批量导入里 100%一致的自动存进来，点「全部」能打开或删。';
+    if (hint) hint.textContent = '批量导入里 100%一致的自动存进来；形象图转图纸在校对页点「存进图纸库」。点「全部」能打开或删。';
   }
 
   function renderAll(){
@@ -3719,7 +4394,8 @@ function boot(){
         '<span class="work-thumb" aria-hidden="true" style="background:linear-gradient(160deg,#E9F4EC,#CFE9D6)"></span>' +
         '<span><b>' + esc(shortName(e.name)) + '</b><small>✓ ' + esc(e.verdictLabel || '100%一致') +
         ' · ' + e.cols + '×' + e.rows + ' · ' + (e.cells || e.cols * e.rows) + ' 格 · ' + fmtClock(e.savedAt) +
-        ' · 批量导入自动存</small></span></button>';
+        ' · ' + (e.source === 'convert' ? '形象图转换 · 校对页手动存' : '批量导入自动存') +
+        '</small></span></button>';
     }).join('') : '<p class="hint">图纸库还空着：批量导入里 100%一致的图纸会自动存进来，不用手动保存。</p>';
     var items = [
       {name:appState.name, meta:'进行中 · ' + p.placed + '/' + p.total + ' · ' + appState.cols + '×' + appState.rows, open:'current'},
@@ -3727,7 +4403,7 @@ function boot(){
       {name:'星星发夹', meta:'已完成 · 2026-11-28 · 16×16 · 用豆 256 颗', open:''}
     ];
     openSheet('我的作品 / 图纸库',
-      '<p class="hint">图纸库（' + lib.length + ' 张，批量导入自动存）</p>' + libHTML +
+      '<p class="hint">图纸库（' + lib.length + ' 张：批量导入一致自动存，校对页也能手动存）</p>' + libHTML +
       '<p class="hint" style="margin-top:12px">当前项目与演示条目</p>' +
       items.map(function(it){
         return '<button class="work-item" type="button" data-open="' + it.open + '">' +
@@ -3985,6 +4661,8 @@ function boot(){
         '<input id="cfg-base" type="text" inputmode="url" value="' + esc(cfg.base) + '" placeholder="http://127.0.0.1:8000"></div>' +
       '<div class="field"><label for="cfg-path">接口路径</label>' +
         '<input id="cfg-path" type="text" value="' + esc(cfg.path) + '" placeholder="/recognize"></div>' +
+      '<div class="field"><label for="cfg-convert">形象图转换路径</label>' +
+        '<input id="cfg-convert" type="text" value="' + esc(cfg.convertPath) + '" placeholder="/core/convert"></div>' +
       '<div class="field"><label>请求格式</label><div class="seg" id="cfg-transport">' + transportBtns + '</div></div>' +
       '<div class="field"><label for="cfg-timeout">超时（毫秒）</label>' +
         '<input id="cfg-timeout" type="number" min="1000" step="1000" value="' + Number(cfg.timeoutMs) + '"></div>' +
@@ -3999,9 +4677,13 @@ function boot(){
       function(root){
         var draft = {mode:cfg.mode, transport:cfg.transport};
         function preview(){
-          $('#cfg-preview', root).textContent = '会 POST 到 ' + apiUrl({
-            base:$('#cfg-base', root).value.trim(),
+          var base = $('#cfg-base', root).value.trim();
+          $('#cfg-preview', root).textContent = '识别 POST ' + apiUrl({
+            base:base,
             path:$('#cfg-path', root).value.trim()
+          }) + ' · 转换 POST ' + convertUrl({
+            base:base,
+            convertPath:$('#cfg-convert', root).value.trim()
           });
         }
         $$('#cfg-mode .btn--sm', root).forEach(function(b){
@@ -4016,7 +4698,7 @@ function boot(){
             $$('#cfg-transport .btn--sm', root).forEach(function(x){ x.setAttribute('aria-pressed', String(x === b)); });
           });
         });
-        ['#cfg-base', '#cfg-path'].forEach(function(sel){
+        ['#cfg-base', '#cfg-path', '#cfg-convert'].forEach(function(sel){
           $(sel, root).addEventListener('input', preview);
         });
         preview();
@@ -4038,6 +4720,7 @@ function boot(){
             transport:draft.transport,
             base:$('#cfg-base', root).value.trim() || API_DEFAULT.base,
             path:$('#cfg-path', root).value.trim() || API_DEFAULT.path,
+            convertPath:$('#cfg-convert', root).value.trim() || API_DEFAULT.convertPath,
             timeoutMs:Math.max(1000, Number($('#cfg-timeout', root).value) || API_DEFAULT.timeoutMs)
           });
           API.saveConfig();
@@ -4069,6 +4752,61 @@ function boot(){
   $('#btn-library').addEventListener('click', openWorks);
   $('#btn-ai').addEventListener('click', openAI);
   $('#file-input').addEventListener('change', onFile);
+
+  /* 形象图转图纸：入口 / 选图 / 参数 / 转换 / 存图纸库 */
+  function openConvertPanel(){
+    session.convertOpen = true;
+    renderConvert();
+    var card = $('#convert-card');
+    if (card && card.scrollIntoView) card.scrollIntoView({block:'center'});
+    var input = $('#convert-input');
+    if (input) input.click();
+  }
+  $('#convert-input').addEventListener('change', onConvertFile);
+  $('#btn-convert-entry').addEventListener('click', openConvertPanel);
+  $('#btn-quick-convert').addEventListener('click', openConvertPanel);
+  $('#btn-convert-close').addEventListener('click', function(){
+    session.convertOpen = false;
+    renderConvert();
+    toast('转换面板收起了，再点「形象图转图纸」还能接着转');
+  });
+  $$('#convert-size .btn--sm').forEach(function(b){
+    b.addEventListener('click', function(){
+      if (session.convert && session.convert.phase === 'running'){ toast('转换中，等它回来再改尺寸'); return; }
+      session.convertSize = Number(b.dataset.size) || 78;
+      /* 没手选过色数就跟着尺寸走 core 分档：52→16 / 78→24 / 104→32 */
+      if (session.convertColorsAuto) session.convertMaxColors = convertColorTier(session.convertSize);
+      renderConvert();
+    });
+  });
+  $$('#convert-colors .btn--sm').forEach(function(b){
+    b.addEventListener('click', function(){
+      if (session.convert && session.convert.phase === 'running'){ toast('转换中，等它回来再改色数'); return; }
+      session.convertMaxColors = Number(b.dataset.colors) || convertColorTier(session.convertSize);
+      session.convertColorsAuto = false;   /* 手选过就不再被尺寸覆盖 */
+      renderConvert();
+    });
+  });
+  $$('#convert-background .btn--sm').forEach(function(b){
+    b.addEventListener('click', function(){
+      if (session.convert && session.convert.phase === 'running'){ toast('转换中，等它回来再改背景'); return; }
+      session.convertBackground = b.dataset.background === 'keep' ? 'keep' : 'auto';
+      renderConvert();
+    });
+  });
+  $$('#convert-outline .btn--sm').forEach(function(b){
+    b.addEventListener('click', function(){
+      if (session.convert && session.convert.phase === 'running'){ toast('转换中，等它回来再改描边'); return; }
+      session.convertOutline = b.dataset.outline === '1';
+      renderConvert();
+    });
+  });
+  $('#btn-convert-start').addEventListener('click', startConvert);
+  $('#btn-convert-retry').addEventListener('click', startConvert);
+  $('#btn-convert-settings').addEventListener('click', openApiSettings);
+  $('#btn-convert-open').addEventListener('click', function(){ go('correct'); });
+  $('#btn-convert-save').addEventListener('click', saveCurrentToLibrary);
+  $('#btn-save-lib').addEventListener('click', saveCurrentToLibrary);
 
   /* 批量导入 */
   $('#batch-input').addEventListener('change', function(ev){
@@ -4363,7 +5101,14 @@ function boot(){
   DXM.__route = showScreen;
   DXM.__render = renderAll;
   DXM.__state = function(){ return appState; };
-  DXM.__reset = function(){ appState = buildDemo(Date.now()); session.upload = null; save(); renderAll(); };
+  DXM.__reset = function(){
+    appState = buildDemo(Date.now());
+    session.upload = null;
+    session.convert = null;
+    session.convertOpen = false;
+    save();
+    renderAll();
+  };
   /* 自测钩子：状态/来源/上传进度，以及「把一份 core JSON 当识别结果灌进来」（不发请求，真机测试用） */
   DXM.__source = function(detail){
     return {
@@ -4377,6 +5122,13 @@ function boot(){
     };
   };
   DXM.__upload = function(){ return session.upload ? {phase:session.upload.phase, stage:session.upload.stage, error:session.upload.error || null, result:session.upload.result || null} : null; };
+  DXM.__convert = function(){
+    if (!session.convert) return null;
+    return {phase:session.convert.phase, stage:session.convert.stage, name:session.convert.name,
+      size:session.convertSize, maxColors:session.convertMaxColors,
+      background:session.convertBackground, outline:session.convertOutline,
+      error:session.convert.error || null, result:session.convert.result || null};
+  };
   DXM.__applyCore = function(payload, name){
     appState = coreToState(payload, name || '样例图纸', Date.now(), {stock:{}});
     appState.cellRgb = null;      /* 只有回包、没有原图：校准用不了，界面上会说明 */
@@ -4668,6 +5420,54 @@ function runSelfTest(){
   ck('换图能带走同色号的库存',
     JSON.stringify(carryStock({stock:{S02:40}}, [['S02','S13']])) === JSON.stringify({S02:40}),
     JSON.stringify(carryStock({stock:{S02:40}}, [['S02','S13']])));
+
+  /* --- 形象图转图纸（core-convert-v1 回包） --- */
+  var convPayload = {
+    palette:'MARD 221（社区参考）', rows:2, columns:3,
+    codes:[['F11','BLANK','F11'], ['G14','F11','BLANK']],
+    counts:{F11:3, G14:1}, color_count:2, total_beads:4,
+    hex_map:{F11:'#6F321D', G14:'#8B684C', BLANK:'#FFFFFF'},
+    blank_code:'BLANK', status:'ok', model_version:'core-convert-v1',
+    confidence:[[1,1,1], [1,1,1]], cell_ocr:{status:'not_run'},
+    legend:{status:'available', source:'generated', counts:{F11:3, G14:1}, inconsistent_codes:[]},
+    color_stats:[{code:'F11', recognized:3, legend:3, delta:0}, {code:'G14', recognized:1, legend:1, delta:0}],
+    conversion:{columns:3, rows:2, max_colors:16, background:'auto',
+      outline:false, denoise:true, background_method:'grabcut'}
+  };
+  var convState = convertToState(convPayload, '形象图.png', NOW);
+  ck('形象图转换回包能直接建项目（3×2）',
+    convState.rows === 2 && convState.cols === 3 && convState.source === 'convert',
+    convState.cols + '×' + convState.rows + ' · ' + convState.sourceLabel);
+  ck('转换：空格不计颗数，色值直接用回包 hex_map',
+    convState.totalBeads === 4 && convState.paletteMap.F11.hex === '#6F321D' &&
+    presentCodes(convState).indexOf('BLANK') < 0 &&
+    Object.keys(countCodes(convState.codes)).filter(function(c){ return c !== 'BLANK'; })
+      .reduce(function(n, c){ return n + countCodes(convState.codes)[c]; }, 0) === 4,
+    convState.paletteMap.F11.hex + ' · ' + presentCodes(convState).join('/'));
+  ck('转换：图例由最终矩阵生成，差值为 0',
+    legendRows(convState).length === 2 && legendRows(convState).every(function(r){ return r.diff === 0; }),
+    legendRows(convState).length + ' 行');
+  ck('转换：改一格版本递增、能存图纸库',
+    (function(){
+      var v = convState.dataVersion;
+      applyCorrection(convState, 1, 0, 'G14');
+      var entry = libraryEntry(convState, {id:'lib-' + convState.projectId, now:NOW});
+      var back = libraryState(entry);
+      return convState.dataVersion !== v && !!back && back.codes[0][1] === 'G14';
+    })(), '版本 / 存档往返都对');
+  ck('转换：422 subject_not_found 归「没抠出主体」，不当网格失败',
+    apiKindOfConvertFailure(422, 'subject_not_found') === 'subject' &&
+    apiKindOfConvertFailure(422, 'grid_detection_failed') !== 'subject');
+  ck('转换：回包颗数对不上直接报错',
+    (function(){
+      var bad = JSON.parse(JSON.stringify(convPayload));
+      bad.total_beads = 99;
+      try{ apiValidateConvertPayload(bad); return false; }catch(e){ return e.kind === 'badpayload'; }
+    })(), 'badpayload');
+  ck('转换等待：三步文案 + 已等秒数',
+    CONVERT_STAGES.length === 3 && /已等 6 秒/.test(convertElapsedText(6000, 1, 60000)) &&
+    convertStageAt(2000) === 1 && convertStageAt(6000) === 2,
+    CONVERT_STAGES.join(' → '));
 
   /* --- 批量导入：一致性判定 / 计数筛选 / 图纸库存档 --- */
   var bClean = buildFromCodes('队列干净图', [['A01','A03'],['A03','A01']], [[1,1],[1,1]], NOW, {});
