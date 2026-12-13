@@ -660,8 +660,10 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
             <button class="btn--sm" type="button" data-size="52" aria-pressed="true">52 × 52</button>
             <button class="btn--sm" type="button" data-size="78" aria-pressed="false">78 × 78</button>
             <button class="btn--sm" type="button" data-size="104" aria-pressed="false">104 × 104</button>
+            <button class="btn--sm" type="button" data-size="156" aria-pressed="false">156 × 156（人像推荐）</button>
+            <button class="btn--sm" type="button" data-size="208" aria-pressed="false">208 × 208（精细）</button>
           </div>
-          <p class="hint" id="convert-size-hint">52 格约 14 cm；78 格约 20 cm；104 格约 27 cm（按 2.6 mm 豆估）。</p>
+          <p class="hint" id="convert-size-hint">52 格约 14 cm；78 格约 20 cm；104 格约 27 cm；156 格约 41 cm；208 格约 54 cm（按 2.6 mm 豆估）。人像选 156：五官够看、颗数还拼得完；要更细就 208，颗数约多 1.8 倍，拼得也久。</p>
         </div>
         <div class="field">
           <span id="convert-colors-label">色数上限</span>
@@ -672,7 +674,7 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
             <button class="btn--sm" type="button" data-colors="24" aria-pressed="false">24 色</button>
             <button class="btn--sm" type="button" data-colors="32" aria-pressed="true">32 色</button>
           </div>
-          <p class="hint" id="convert-colors-hint">不手选就按尺寸跟 core 分档：52 格 24 色、78 格 32 色、104 格 32 色（16 色是小图档，手选就行）。</p>
+          <p class="hint" id="convert-colors-hint">不手选就按尺寸跟 core 分档：52 格 24 色、78/104/156/208 格 32 色（16 色是小图档，手选就行）。156/208 大图档默认也封在 32 色：大图档变细靠的是格子多，不是色数多。</p>
         </div>
         <div class="field">
           <span id="convert-bg-label">背景</span>
@@ -2277,11 +2279,13 @@ var API_STAGE_AT = [0, 4000, 10000];    /* 阶段切换的时间点（毫秒）�
 var API_SLOW_MS = 12000;                /* 超过这个时间给「公网本来就慢」的说明 */
 var API_EXPECT_MS = 18000;              /* 公网平均等待，用来写预期 */
 
-/* 形象图转图纸：方板三档 / 色数上限五档（core/API.md 支持 8–208 格、1–221 色；
-   这里放常用低档 + core 的三档默认 16/24/32，104 格默认就是 32 色，界面必须选得到） */
-var CONVERT_SIZES = [52, 78, 104];
+/* 形象图转图纸：方板五档 / 色数上限五档（core/API.md 支持 8–208 格、1–221 色；
+   这里放常用的 52 / 78 / 104，再把大图档 156（人像推荐）/ 208（精细）摆出来 —— core 上限就是 208，
+   156/208 正好是 core 人像分块的尺寸，默认色数按分档都是 32，界面必须选得到） */
+var CONVERT_SIZES = [52, 78, 104, 156, 208];
 var CONVERT_COLOR_OPTIONS = [8, 12, 16, 24, 32];
-/* 色数默认值逐字对齐 core/convert.py 的 default_colors：短边 <40 → 16，40–64 → 24，>64 → 32 */
+/* 色数默认值逐字对齐 core/convert.py 的 default_colors：短边 <40 → 16，40–64 → 24，>64 → 32
+   （所以 52 格默认 24，78/104/156/208 格默认 32，大图档不用另写一套分档） */
 function convertColorTier(size){
   var side = Number(size);
   if (!(side > 0)) side = 78;
@@ -3606,15 +3610,16 @@ function boot(){
       case 'subject':
         return {badge:'✕ 没抠出主体', msg:'这张图没和背景分开：' + (info.detail || '没分离出主体') + '。',
           fixTitle:'换张图或换参数',
-          fixes:['用透明底素材，或主体居中的照片，主体别贴边',
+        fixes:['用透明底素材，或主体居中的照片，主体别贴边',
                  '把背景改成「保留背景」再转一次（背景也当图案拼）',
-                 '尺寸调大一档（52 → 78），格子太小时主体会被覆盖率过滤掉',
+                 '尺寸调大一档（52 → 78 → 156），格子太小时主体会被覆盖率过滤掉',
                  '先裁到主体附近再上传，别让背景占掉大半张图']};
       case 'timeout':
         return {badge:'✕ 转换超时', msg:info.detail || '服务一直没回话。', fixTitle:'怎么办',
-          fixes:['104 格 + GrabCut 抠图最慢，先换 52 格试',
+          fixes:['156 / 208 格 + GrabCut 抠图最慢，先换 52 格试',
+                 '大图档（156/208）时间本来就长，超时时间在「接口设置」里往上调（默认 60 秒）',
                  '公网服务冷启动会慢，等 20 秒再试一次',
-                 '超时时间在「接口设置」里能调，默认 60 秒']};
+                 '换成「人像推荐 156」还嫌慢就先转 104 格看抠图对不对']};
       case 'route':
         return {badge:'✕ 转换路径不对', msg:info.detail || ('路径 ' + API.config.convertPath + ' 上没有转换接口'),
           fixTitle:'对一下路径',
@@ -3623,7 +3628,7 @@ function boot(){
       case 'request':
         return {badge:'✕ 请求不合法', msg:'服务说这个转换请求不对：' + (info.detail || 'HTTP 400') + '。',
           fixTitle:'对一下请求',
-          fixes:['size 只能是 52 / 78 / 104（或 宽x高），每边 8–208',
+          fixes:['size 只能是 52 / 78 / 104 / 156 / 208（或 宽x高），每边 8–208',
                  'max_colors 要在 1–221 之间','同一个参数别在查询串里传两次']};
       case 'tooLarge':
         return {badge:'✕ 图片太大了', msg:'服务不收这么大的图：' + (info.detail || 'HTTP 413') + '。',
@@ -4944,7 +4949,7 @@ function boot(){
     b.addEventListener('click', function(){
       if (session.convert && session.convert.phase === 'running'){ toast('转换中，等它回来再改尺寸'); return; }
       session.convertSize = Number(b.dataset.size) || 78;
-      /* 没手选过色数就跟着尺寸走 core 分档：52→16 / 78→24 / 104→32 */
+      /* 没手选过色数就跟着尺寸走 core 分档：52→24 / 78·104→32 / 156·208→32 */
       if (session.convertColorsAuto) session.convertMaxColors = convertColorTier(session.convertSize);
       renderConvert();
     });
@@ -5720,6 +5725,20 @@ function runSelfTest(){
     });
     ck('五屏可点元素命中盒 ≥ 44×44', touchBad.length === 0, touchBad.slice(0, 6).join('; ') || '全部通过');
     DXM.__route('home');
+
+    /* 尺寸档位：低档 52/78/104 + 大图档 156（人像推荐）/ 208（精细），只亮一个 */
+    var sizeBtns = document.querySelectorAll('#convert-size .btn--sm');
+    var sizeTrace = Array.prototype.map.call(sizeBtns, function(b){ return b.dataset.size; }).join('/');
+    var sizeLabels = Array.prototype.map.call(sizeBtns, function(b){ return b.textContent; });
+    var sizePressed = Array.prototype.filter.call(sizeBtns, function(b){
+      return b.getAttribute('aria-pressed') === 'true';
+    });
+    ck('转换尺寸五档都在（52/78/104/156/208），大图档标了用途',
+      sizeTrace === CONVERT_SIZES.join('/') && sizeTrace === '52/78/104/156/208' &&
+      sizeLabels.some(function(t){ return /人像推荐/.test(t); }) &&
+      sizeLabels.some(function(t){ return /精细/.test(t); }) && sizePressed.length === 1,
+      sizeTrace + ' · 亮着 ' + sizePressed.length + ' 个 · ' +
+        sizeLabels.filter(function(t){ return /人像推荐|精细/.test(t); }).join(' / '));
 
     var cs = getComputedStyle(document.documentElement);
     function tok(name){ return cs.getPropertyValue(name).trim().toUpperCase(); }
