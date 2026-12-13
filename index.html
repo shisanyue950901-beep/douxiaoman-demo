@@ -275,6 +275,49 @@ body:not([data-screen="home"]) .blob-layer{display:none}
 .cell__tick{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font:800 16px/1 var(--font);z-index:3}
 
+/* ---- 图纸呈现升级：行列坐标刻度 / 每 10 格红线 / 格内色号 / 底部图例条 ----
+   坐标板把刻度放在网格外面（.board），这样刻度跟着网格一起横竖滚动，
+   不会跟格子抢格子宽度，也不用 position:sticky 去猜滚动位置。 */
+.board{display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;width:max-content}
+.board__corner{grid-area:1/1;display:flex;align-items:flex-end;justify-content:flex-end;
+  padding:0 4px 3px 0;font:700 10px/1 var(--font);color:var(--ink-2);
+  min-width:34px;font-variant-numeric:tabular-nums;user-select:none}
+.board .grid{grid-area:2/2}
+.board__ruler{font:700 clamp(8px,calc(var(--cell)*.22),11px)/1 var(--font);color:var(--ink-2);
+  font-variant-numeric:tabular-nums;user-select:none}
+.board__ruler--x{grid-area:1/2;display:grid;grid-template-columns:repeat(var(--cols),var(--cell));
+  padding-left:2px;height:16px;align-items:center}
+.board__ruler--y{grid-area:2/1;display:grid;grid-template-rows:repeat(var(--rows),var(--cell));
+  padding-top:2px;justify-items:end;align-items:center}
+.tick{display:flex;align-items:center;justify-content:center;height:100%}
+.tick--y{height:var(--cell);padding-right:4px}
+.tick[data-major="true"]{color:var(--err);font-weight:800}
+/* 色号文字：深底白字、浅底黑字（labelInk 按亮度挑一边），格子太小就整层关掉防糊 */
+.cell__code{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font:800 clamp(7px,calc(var(--cell)*.26),15px)/1 var(--font);letter-spacing:-.02em;z-index:1;
+  pointer-events:none;white-space:nowrap}
+.cell__code--sm{font-size:clamp(6px,calc(var(--cell)*.2),12px)}
+/* 角标（! / ◎）在左上角：有角标的格子把色号往下让 4px，别压着第一个字 */
+.cell--suspect .cell__code,.cell--anchor .cell__code{transform:translateY(4px)}
+.grid--no-label .cell__code{display:none}
+/* 只有「看图纸」这一块允许缩到 44 以下（32 小格总览档）；辅助拼的格子保持 44 触区。
+   .cell 的 44px 触区令牌不动，自测继续盯它。 */
+.grid--pattern .cell{min-width:0;min-height:0}
+/* 每 10 格一道红线：用 inset 阴影画，不占格子宽度，改缩放也不会抖 */
+.cell--v10{box-shadow:inset -2px 0 0 var(--err)}
+.cell--h10{box-shadow:inset 0 -2px 0 var(--err)}
+.cell--v10.cell--h10{box-shadow:inset -2px 0 0 var(--err),inset 0 -2px 0 var(--err)}
+.chartkey{border-top:1px solid var(--glass-border);background:var(--surface-solid);padding:8px 10px 10px}
+.chartkey__head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+  font:700 12px/1.4 var(--font);color:var(--ink-2);margin-bottom:6px}
+.chartkey__list{display:flex;flex-wrap:wrap;gap:6px 12px;list-style:none;margin:0;padding:0}
+.chartkey__item{display:inline-flex;align-items:center;gap:5px;font:700 12px/1 var(--font);
+  color:var(--ink-1);font-variant-numeric:tabular-nums}
+.chartkey__sw{width:14px;height:14px;border-radius:4px;flex:none;border:1px solid rgba(58,42,34,.25);
+  box-shadow:inset -1px -2px 0 rgba(0,0,0,.12),inset 1px 2px 0 rgba(255,255,255,.55)}
+.chartkey__n{font-weight:600;color:var(--ink-2)}
+.chartkey__note{font:600 11px/1.4 var(--font);color:var(--ink-3);margin-top:6px}
+
 /* ============ 辅助拼 ============ */
 .resume{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;margin-bottom:12px;
   position:sticky;top:56px;z-index:25;background:var(--surface-solid)}
@@ -807,6 +850,7 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
       <div class="canvas__bar">
         <span class="lbl">缩放</span>
         <div class="zoom" id="correct-zoom" role="group" aria-label="画布缩放">
+          <button class="btn--sm" data-zoom="32" aria-pressed="false" type="button">32</button>
           <button class="btn--sm" data-zoom="44" aria-pressed="true" type="button">44</button>
           <button class="btn--sm" data-zoom="56" aria-pressed="false" type="button">56</button>
           <button class="btn--sm" data-zoom="72" aria-pressed="false" type="button">72</button>
@@ -815,7 +859,20 @@ body[data-static="true"] *{animation:none!important;transition:none!important}
         <span class="lbl" id="correct-zoom-hint">单格 44px · 可横向滑动</span>
       </div>
       <div class="canvas__scroll" id="correct-scroll">
-        <div class="grid" id="correct-grid" style="--cols:24;--cell:44px" role="grid" aria-label="草莓图纸校正网格"></div>
+        <div class="board" id="correct-board" style="--cols:24;--rows:20;--cell:44px">
+          <span class="board__corner" id="correct-corner" aria-hidden="true">24×20</span>
+          <div class="board__ruler board__ruler--x" id="correct-ruler-x" aria-hidden="true"></div>
+          <div class="board__ruler board__ruler--y" id="correct-ruler-y" aria-hidden="true"></div>
+          <div class="grid grid--pattern" id="correct-grid" style="--cols:24;--rows:20;--cell:44px" role="grid" aria-label="草莓图纸校正网格"></div>
+        </div>
+      </div>
+      <div class="chartkey" id="correct-chartkey">
+        <div class="chartkey__head">
+          <span>图例 · 色号 · 颗数</span>
+          <span id="correct-legend-total">0 色 · 共 0 颗</span>
+        </div>
+        <ul class="chartkey__list" id="correct-legend" aria-label="图纸图例：色块、色号、颗数"></ul>
+        <p class="chartkey__note" id="correct-chartkey-note">每 10 格一道红线，行列刻度在外圈；缩到 32 小格时色号文字自动隐藏，防糊。</p>
       </div>
     </div>
 
@@ -1071,6 +1128,11 @@ function hexToRgb(hex){
   if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
   return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
 }
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c];
+  });
+}
 function relLum(hex){
   var rgb = hexToRgb(hex).map(function(v){
     var c = v / 255;
@@ -1085,6 +1147,21 @@ function contrast(a, b){
 }
 function inkOn(hex){
   return contrast(hex, TOKENS.surfaceSolid) >= contrast(hex, TOKENS.ink1) ? TOKENS.surfaceSolid : TOKENS.ink1;
+}
+/* 格内色号文字：深底白字、浅底黑字。
+   0.179 是「白字对比度 = 黑字对比度」的亮度交叉点（(L+.05)^2 = .05×1.05），
+   取它就能保证两边都取到各自能达到的最高对比度，而不是一刀切按 0.5 亮度劈开。 */
+var CODE_INK_DARK = '#171310';
+var CODE_INK_LIGHT = '#FFFFFF';
+function labelInk(hex){
+  return relLum(hex) >= 0.179 ? CODE_INK_DARK : CODE_INK_LIGHT;
+}
+/* 坐标刻度：1..n，每 every 个标一个「主刻度」（页面上标红），供行列尺与自测共用 */
+var RULER_MAJOR_EVERY = 10;
+function rulerTicks(n, every){
+  var step = every || RULER_MAJOR_EVERY, out = [];
+  for (var i = 1; i <= n; i++) out.push({index:i, label:String(i), major:i % step === 0});
+  return out;
 }
 
 /* sRGB -> Lab（与 core/palette.py 同一 sRGB 传输函数与 D65 白点） */
@@ -1787,6 +1864,19 @@ function legendRows(state){
       status: diff === null ? '无图例' : (diff === 0 ? '一致' : '差异')
     };
   });
+}
+
+/* 图纸底部图例条：色块 + 色号 + 颗数（只列真要拼的色，空格色号不算豆子）。
+   识别结果与转换结果共用这一份：两者都是同一张 codes 矩阵。 */
+function chartKeyRows(state){
+  var counts = countCodes(state.codes);
+  return presentCodes(state).map(function(code){
+    var p = codeEntry(state, code);
+    return {
+      code:p.code, name:p.name, hex:p.hex, label:codeText(state, p.code),
+      count:counts[p.code] || 0
+    };
+  }).filter(function(r){ return r.count > 0; });
 }
 
 function stockRows(state){
@@ -3007,9 +3097,10 @@ var DXM = {
   apiValidateConvertPayload:apiValidateConvertPayload, apiKindOfConvertFailure:apiKindOfConvertFailure,
   convertToState:convertToState, convertStageAt:convertStageAt, convertElapsedText:convertElapsedText,
   hash01:hash01, contrast:contrast, relLum:relLum, hexToRgb:hexToRgb, inkOn:inkOn,
+  labelInk:labelInk, rulerTicks:rulerTicks, RULER_MAJOR_EVERY:RULER_MAJOR_EVERY,
   srgbToLab:srgbToLab, nearestCode:nearestCode, deltaE:deltaE,
   countCodes:countCodes, artToCodes:artToCodes, buildDemo:buildDemo, buildFromCodes:buildFromCodes,
-  legendRows:legendRows, suspectCells:suspectCells, applyCorrection:applyCorrection,
+  legendRows:legendRows, chartKeyRows:chartKeyRows, suspectCells:suspectCells, applyCorrection:applyCorrection,
   confirmSuspect:confirmSuspect, stockRows:stockRows, stockTotals:stockTotals,
   restockText:restockText, progress:progress, togglePlaced:togglePlaced,
   remainingOfColor:remainingOfColor, nextColor:nextColor,
@@ -3113,6 +3204,72 @@ function boot(){
   }
 
   /* ---------- 网格 ---------- */
+  /* 图纸呈现：坐标刻度 / 底部图例条 / 缩放。小格阈值只在这里一处定义。 */
+  var LABEL_MIN_CELL = 36;
+  function rulerXHTML(cols){
+    return rulerTicks(cols).map(function(t){
+      return '<span class="tick tick--x" data-major="' + t.major + '" data-index="' + t.index + '">' + t.label + '</span>';
+    }).join('');
+  }
+  function rulerYHTML(rows){
+    return rulerTicks(rows).map(function(t){
+      return '<span class="tick tick--y" data-major="' + t.major + '" data-index="' + t.index + '">' + t.label + '</span>';
+    }).join('');
+  }
+  function setBoardVar(el, name, value){
+    if (el) el.style.setProperty(name, value);
+  }
+  function renderBoardFrame(){
+    var grid = $('#correct-grid');
+    if (!grid) return;
+    var board = grid.closest ? grid.closest('.board') : null;
+    var cols = appState.cols, rows = appState.rows;
+    [grid, board].forEach(function(el){
+      setBoardVar(el, '--cols', cols);
+      setBoardVar(el, '--rows', rows);
+    });
+    var rx = $('#correct-ruler-x'), ry = $('#correct-ruler-y');
+    if (rx) rx.innerHTML = rulerXHTML(cols);
+    if (ry) ry.innerHTML = rulerYHTML(rows);
+    var corner = $('#correct-corner');
+    if (corner) corner.textContent = cols + '×' + rows;
+  }
+  function renderChartKey(){
+    var list = $('#correct-legend');
+    if (!list) return;
+    var rows = chartKeyRows(appState);
+    list.innerHTML = rows.map(function(r){
+      return '<li class="chartkey__item" data-code="' + escapeHtml(r.code) + '" title="' + escapeHtml(r.label) + '">' +
+        '<span class="chartkey__sw" style="background:' + r.hex + '"></span>' +
+        '<span class="chartkey__code">' + escapeHtml(r.code) + '</span>' +
+        '<span class="chartkey__n">' + r.count + ' 颗</span></li>';
+    }).join('') || '<li class="chartkey__item"><span class="chartkey__n">这张图还没有要拼的色号</span></li>';
+    var total = rows.reduce(function(n, r){ return n + r.count; }, 0);
+    var tot = $('#correct-legend-total');
+    if (tot) tot.textContent = rows.length + ' 色 · 共 ' + total + ' 颗';
+  }
+  function currentCellSize(){
+    var g = $('#correct-grid');
+    var n = parseInt(g && g.style.getPropertyValue('--cell'), 10);
+    return isFinite(n) && n > 0 ? n : 44;
+  }
+  function zoomHint(size){
+    if (session.calibMode) return '校准模式 · 点一格定色号（整图重算）';
+    if (Number(size) < LABEL_MIN_CELL) return '单格 ' + size + 'px · 小格已隐藏色号文字（防糊）';
+    return '单格 ' + size + 'px · 可横向滑动';
+  }
+  function applyZoom(size){
+    var grid = $('#correct-grid');
+    if (!grid) return;
+    var board = grid.closest ? grid.closest('.board') : null;
+    var px = size + 'px';
+    setBoardVar(grid, '--cell', px);
+    setBoardVar(board, '--cell', px);
+    grid.classList.toggle('grid--no-label', Number(size) < LABEL_MIN_CELL);
+    var hint = $('#correct-zoom-hint');
+    if (hint) hint.textContent = zoomHint(size);
+  }
+
   function gridHTML(mode){
     var out = [], cols = appState.cols;
     var susMap = {}, placedSet = {}, anchorMap = {};
@@ -3130,6 +3287,11 @@ function boot(){
         var p = codeEntry(appState, code);
         var cls = 'cell', extra = '';
         var label = '第 ' + (x+1) + ' 列第 ' + (y+1) + ' 行，' + codeText(appState, code);
+        if (mode === 'correct'){
+          /* 每 10 格一道红线：画在第 10、20… 格的右/下边缘 */
+          if ((x + 1) % RULER_MAJOR_EVERY === 0) cls += ' cell--v10';
+          if ((y + 1) % RULER_MAJOR_EVERY === 0) cls += ' cell--h10';
+        }
         if (mode === 'correct' && susMap[i]){
           cls += ' cell--suspect';
           extra = '<span class="cell__flag" aria-hidden="true">!</span>';
@@ -3148,6 +3310,13 @@ function boot(){
             extra = '<span class="cell__tick" style="color:' + inkOn(p.hex) + '">✓</span>';
             label += '，已拼';
           }
+        }
+        /* 格内色号：空格色号（转换结果的背景）不写字，免得整片噪点 */
+        if (mode === 'correct' && code !== appState.blankCode){
+          var ink = labelInk(p.hex);
+          var sm = String(code).length >= 4 ? ' cell__code--sm' : '';
+          extra += '<span class="cell__code' + sm + '" aria-hidden="true" style="color:' + ink + '">' +
+            escapeHtml(code) + '</span>';
         }
         out.push('<button class="' + cls + '" type="button" data-index="' + i + '" data-x="' + x + '" data-y="' + y +
           '" aria-label="' + label + '"><span class="cell__dot" style="background:' + p.hex + '"></span>' + extra + '</button>');
@@ -3756,8 +3925,9 @@ function boot(){
     }
 
     var grid = $('#correct-grid');
-    grid.style.setProperty('--cols', appState.cols);
+    renderBoardFrame();
     grid.innerHTML = gridHTML('correct');
+    renderChartKey();
     var canvas = grid.closest ? grid.closest('.canvas') : null;
     if (canvas) canvas.dataset.calib = session.calibMode ? 'on' : 'off';
     renderHints();
@@ -4891,9 +5061,7 @@ function boot(){
   function toggleCalib(on){
     session.calibMode = on === undefined ? !session.calibMode : !!on;
     var hint = $('#correct-zoom-hint');
-    if (hint) hint.textContent = session.calibMode
-      ? '校准模式 · 点一格定色号（整图重算）'
-      : '单格 ' + ($('#correct-grid').style.getPropertyValue('--cell') || '44px') + ' · 可横向滑动';
+    if (hint) hint.textContent = zoomHint(currentCellSize());
     renderCorrect();
   }
   $('#btn-calibrate').addEventListener('click', function(){ toggleCalib(); });
@@ -4994,11 +5162,8 @@ function boot(){
   $$('#correct-zoom .btn--sm').forEach(function(btn){
     btn.addEventListener('click', function(){
       var size = btn.dataset.zoom;
-      $('#correct-grid').style.setProperty('--cell', size + 'px');
+      applyZoom(size);
       $$('#correct-zoom .btn--sm').forEach(function(b){ b.setAttribute('aria-pressed', String(b === btn)); });
-      $('#correct-zoom-hint').textContent = session.calibMode
-        ? '校准模式 · 点一格定色号（整图重算）'
-        : '单格 ' + size + 'px · 可横向滑动';
     });
   });
   $('#btn-to-assist').addEventListener('click', function(){ go('assist'); });
